@@ -44,7 +44,7 @@
   .bar { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:6px 0 12px; }
   .bar i { display:block; height:100%; background:var(--up); }
   .gauge { font-size:34px; font-weight:700; }
-  input[type=number] { width:100%; background:var(--bg); color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:inherit; margin:6px 0 8px; }
+  input[type=number], input[type=text], input[type=password] { width:100%; background:var(--bg); color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:inherit; margin:6px 0 8px; }
   .act { width:100%; padding:12px; font-weight:700; margin-top:6px; }
   .act.buy { background:#064e3b; border-color:var(--up); color:var(--up); }
   .mini { padding:4px 10px; font-size:12px; border-radius:99px; margin-left:4px; }
@@ -54,7 +54,7 @@
 </head>
 <body>
 <div class="top"><h1>Nightly Bot <span class="dim">· paper trading</span></h1><button id="refresh">Refresh</button></div>
-<nav class="tabs"><button data-tab="markets" class="on">Markets</button><button data-tab="practice">Practice</button><button data-tab="bot">Bot</button><button data-tab="learn">Learn</button></nav>
+<nav class="tabs"><button data-tab="markets" class="on">Markets</button><button data-tab="practice">Practice</button><button data-tab="accounts">Accounts</button><button data-tab="bot">Bot</button><button data-tab="learn">Learn</button></nav>
 <section id="tab-markets">
 <h2>Live prices <span class="dim" id="liveStatus"></span></h2>
 <div class="card" id="live"><p class="dim">Loading prices…</p></div>
@@ -78,6 +78,13 @@
 <div class="card" id="simHist"></div>
 <button id="simReset">Reset fake balance</button>
 <div class="warn">Practice only. Every buy and sell costs a 0.1% fee plus 0.05% slippage (you pay a little above the live price and sell a little below it). No real money is used and nothing is sent to any exchange. Your fake balance is saved in this browser on this device only. Real trading has extra costs and risks that this cannot show.</div>
+</section>
+<section id="tab-accounts" hidden>
+<h2>Binance <span class="dim">· read-only view</span></h2>
+<div class="card" id="bnForm"></div>
+<h2>Deriv <span class="dim">· read-only view</span></h2>
+<div class="card" id="dvForm"></div>
+<div class="warn">Your keys are stored only in this browser on this device. They are never put in GitHub and never sent anywhere except to Binance or Deriv. Use keys that can only read: no trading, no withdrawals. Anyone who can open this browser could read saved keys, so use Forget keys before lending your phone.</div>
 </section>
 <section id="tab-bot" hidden>
 <div id="jpy"></div>
@@ -546,12 +553,129 @@ $('#tab-practice').addEventListener('click', (ev) => {
 });
 $('#tab-practice').addEventListener('input', () => paintSim());
 
+/* ---------- read-only account connections (keys stay in this browser only) ---------- */
+const CRED = {};
+['binance', 'deriv'].forEach((n) => { try { CRED[n] = JSON.parse(localStorage.getItem('cred_' + n) || 'null'); } catch (e) { CRED[n] = null; } });
+function credSet(n, v, remember) { CRED[n] = v; try { if (remember) localStorage.setItem('cred_' + n, JSON.stringify(v)); else localStorage.removeItem('cred_' + n); } catch (e) {} }
+function credForget(n) { CRED[n] = null; try { localStorage.removeItem('cred_' + n); } catch (e) {} }
+function credSaved(n) { try { return !!localStorage.getItem('cred_' + n); } catch (e) { return false; } }
+const netMsg = (what) => 'Could not reach ' + what + ' from the browser. You may be offline, or ' + what + ' may not allow requests straight from a web page (CORS).';
+const errMsg = (e, what) => (e instanceof TypeError ? netMsg(what) : e.message);
+const nowTxt = () => new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+
+async function hmacHex(secret, msg) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg));
+  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function binanceSigned(path, extra, key, secret, off) {
+  const q = 'timestamp=' + (Date.now() + off) + '&recvWindow=10000' + (extra ? '&' + extra : '');
+  const sig = await hmacHex(secret, q);
+  const res = await fetch('https://api.binance.com' + path + '?' + q + '&signature=' + sig, {headers: {'X-MBX-APIKEY': key}});
+  let j = {}; try { j = await res.json(); } catch (e) {}
+  if (!res.ok) throw new Error(j && j.msg ? 'Binance: ' + j.msg : 'Binance: HTTP ' + res.status);
+  return j;
+}
+
+async function binancePrices() {
+  const res = await fetch('https://data-api.binance.vision/api/v3/ticker/price');
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const m = {}; (await res.json()).forEach((x) => { m[x.symbol] = +x.price; }); return m;
+}
+
+function usdValue(asset, qty, P) {
+  if (['USDT', 'USDC', 'FDUSD', 'BUSD', 'TUSD'].indexOf(asset) >= 0) return qty;
+  if (P[asset + 'USDT']) return qty * P[asset + 'USDT'];
+  if (P[asset + 'BTC'] && P.BTCUSDT) return qty * P[asset + 'BTC'] * P.BTCUSDT;
+  return null;
+}
+
+const AC_BUSY = {};
+async function refreshBinance() {
+  const out = $('#bnOut'), c = CRED.binance;
+  if (!c) { out.innerHTML = ''; return; }
+  if (AC_BUSY.bn) return; AC_BUSY.bn = true;
+  try {
+    let off = 0;
+    try { const t = await (await fetch('https://api.binance.com/api/v3/time')).json(); if (t.serverTime) off = t.serverTime - Date.now(); } catch (e) {}
+    const [acc, P] = await Promise.all([binanceSigned('/api/v3/account', 'omitZeroBalances=true', c.key, c.secret, off), binancePrices()]);
+    let warn = '';
+    try {
+      const r = await binanceSigned('/sapi/v1/account/apiRestrictions', '', c.key, c.secret, off);
+      const risky = [r.enableWithdrawals ? 'withdrawals' : '', r.enableSpotAndMarginTrading ? 'trading' : '', r.enableFutures ? 'futures' : ''].filter(Boolean);
+      warn = risky.length ? '<p class="err">Warning: this key can also do ' + esc(risky.join(', ')) + '. Delete it on Binance and make a read-only key instead.</p>' : '<p class="dim up">Key check: read-only. Good.</p>';
+    } catch (e) {}
+    const rows = acc.balances.map((b) => ({a: b.asset, q: +b.free + +b.locked})).filter((r) => r.q > 0)
+      .map((r) => Object.assign(r, {v: usdValue(r.a, r.q, P)})).sort((x, y) => (y.v || 0) - (x.v || 0));
+    const total = rows.reduce((s, r) => s + (r.v || 0), 0);
+    out.innerHTML = '<div class="dim" style="margin-top:10px">Estimated total value</div><div class="big">' + usd(total) + '</div>' +
+      (rows.length ? rows.map((r) => '<div class="row"><span>' + esc(r.a) + '<br><span class="dim">' + esc(qtyTxt(r.q)) + '</span></span><span>' + (r.v === null ? '<span class="dim">no price</span>' : usd(r.v)) + '</span></div>').join('') : '<p class="dim">No balances found.</p>') +
+      warn + '<div class="dim">Updated ' + nowTxt() + '. Values are estimates in US dollars (Spot wallet only).</div>';
+  } catch (e) { out.innerHTML = '<p class="err">' + esc(errMsg(e, 'Binance')) + '</p>'; }
+  AC_BUSY.bn = false;
+}
+
+async function refreshDeriv() {
+  const out = $('#dvOut'), c = CRED.deriv;
+  if (!c) { out.innerHTML = ''; return; }
+  if (AC_BUSY.dv) return; AC_BUSY.dv = true;
+  try {
+    const res = await fetch('https://api.derivws.com/trading/v1/options/accounts', {headers: {'Authorization': 'Bearer ' + c.token, 'Deriv-App-ID': c.app}});
+    let j = {}; try { j = await res.json(); } catch (e) {}
+    if (!res.ok) throw new Error('Deriv: HTTP ' + res.status + (j && j.error ? ' ' + JSON.stringify(j.error).slice(0, 140) : ''));
+    const list = (j && j.data) || [];
+    const botAcc = list.filter((a) => a.account_type === 'demo' && a.status === 'active')[0];
+    out.innerHTML = '<div style="margin-top:10px"></div>' + (list.length ? list.map((a) => '<div class="row"><span>' + esc(a.account_id) + ' <span class="tag">' + esc(a.account_type) + '</span>' + (botAcc && botAcc.account_id === a.account_id ? ' <span class="tag morning">bot trades here</span>' : '') + '<br><span class="dim">' + esc(a.status) + '</span></span><span>' + esc(a.balance) + ' ' + esc(a.currency) + '</span></div>').join('') : '<p class="dim">No accounts returned.</p>') +
+      '<div class="dim">Updated ' + nowTxt() + '. "bot trades here" is the first active demo account, which is the one the USDJPY bot uses. Open that same account in the Deriv app to see its trades.</div>';
+  } catch (e) { out.innerHTML = '<p class="err">' + esc(errMsg(e, 'Deriv')) + '</p>'; }
+  AC_BUSY.dv = false;
+}
+
+function paintAccountsForm() {
+  const form = (p, title, fields, hint) => '<p class="dim">' + hint + '</p>' + fields +
+    '<label class="dim"><input type="checkbox" id="' + p + 'Remember" checked> Remember on this device</label>' +
+    '<button class="act" data-ac="' + p + 'Connect">Connect and show</button>' +
+    '<button class="mini" style="margin:8px 0 0" data-ac="' + p + 'Forget">Forget keys</button> <span class="dim" id="' + p + 'Status"></span><div id="' + p + 'Out"></div>';
+  $('#bnForm').innerHTML = form('bn', 'Binance',
+    '<input type="text" id="bnKey" placeholder="API key" autocomplete="off" spellcheck="false"><input type="password" id="bnSecret" placeholder="API secret" autocomplete="off">',
+    'Create a key in Binance (Profile, API Management) with <b>Enable Reading</b> only. Leave trading, futures and withdrawals off.');
+  $('#dvForm').innerHTML = form('dv', 'Deriv',
+    '<input type="text" id="dvApp" placeholder="App ID" autocomplete="off" inputmode="numeric"><input type="password" id="dvTok" placeholder="Token" autocomplete="off">',
+    'Use a token with the <b>read</b> permission only. A separate one from the bot is best. This also tells you which demo account the bot trades on.');
+  paintAcStatus();
+}
+function paintAcStatus() {
+  [['bn', 'binance'], ['dv', 'deriv']].forEach((p) => {
+    const el = $('#' + p[0] + 'Status'); if (!el) return;
+    el.textContent = CRED[p[1]] ? (credSaved(p[1]) ? 'Keys saved on this device.' : 'Keys used for this visit only.') : 'Not connected.';
+  });
+}
+
+$('#tab-accounts').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button'); if (!b || !b.dataset.ac) return;
+  const a = b.dataset.ac, val = (id) => { const el = $('#' + id); return el && el.value ? el.value.trim() : ''; };
+  if (a === 'bnConnect') {
+    const key = val('bnKey') || (CRED.binance || {}).key, secret = val('bnSecret') || (CRED.binance || {}).secret;
+    if (!key || !secret) { $('#bnOut').innerHTML = '<p class="err">Paste both the API key and the secret.</p>'; return; }
+    credSet('binance', {key: key, secret: secret}, $('#bnRemember').checked);
+    $('#bnKey').value = ''; $('#bnSecret').value = ''; paintAcStatus(); await refreshBinance();
+  } else if (a === 'dvConnect') {
+    const app = val('dvApp') || (CRED.deriv || {}).app, token = val('dvTok') || (CRED.deriv || {}).token;
+    if (!app || !token) { $('#dvOut').innerHTML = '<p class="err">Enter both the App ID and the token.</p>'; return; }
+    credSet('deriv', {app: app, token: token}, $('#dvRemember').checked);
+    $('#dvApp').value = ''; $('#dvTok').value = ''; paintAcStatus(); await refreshDeriv();
+  } else if (a === 'bnForget') { credForget('binance'); $('#bnOut').innerHTML = ''; paintAcStatus();
+  } else if (a === 'dvForget') { credForget('deriv'); $('#dvOut').innerHTML = ''; paintAcStatus(); }
+});
+
 /* ---------- tabs ---------- */
 function showTab(name) {
-  ['markets', 'practice', 'bot', 'learn'].forEach((t) => { $('#tab-' + t).hidden = t !== name; });
+  ['markets', 'practice', 'accounts', 'bot', 'learn'].forEach((t) => { $('#tab-' + t).hidden = t !== name; });
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   try { localStorage.setItem('tab', name); } catch (e) {}
   if (name === 'practice') { simPull(); paintSim(); }
+  if (name === 'accounts') { refreshBinance(); refreshDeriv(); }
 }
 $('.tabs').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b && b.dataset.tab) showTab(b.dataset.tab); });
 
@@ -605,6 +729,8 @@ paintChart();
 paintLearn();
 paintSimForm();
 paintSim();
+paintAccountsForm();
+setInterval(() => { if (!document.hidden && !$('#tab-accounts').hidden) { refreshBinance(); refreshDeriv(); } }, 30000);
 setInterval(() => { if (!document.hidden && !$('#tab-practice').hidden) paintSim(); }, 500);
 setInterval(() => { if (!document.hidden && !$('#tab-practice').hidden) { simPull(); simRecord(); } }, 15000);
 try { const t = localStorage.getItem('tab'); if (t) showTab(t); } catch (e) {}
