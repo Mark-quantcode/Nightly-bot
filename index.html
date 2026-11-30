@@ -92,6 +92,7 @@
 <section id="tab-bot" hidden>
 <div id="health"></div>
 <div id="jpy"></div>
+<div id="variants"></div>
 <div id="app"><p class="dim">Loading…</p></div>
 </section>
 <section id="tab-learn" hidden>
@@ -138,6 +139,16 @@ function paintHealth() {
     if (due && !traded) { c = 'r'; t += '. No trade placed today yet, it should have by 19:05 UTC.'; }
     if (stale) { c = c === 'r' ? 'r' : 'a'; t += '. ' + stale + ' trade(s) still "open" after 2+ days, the settle step may have failed.'; }
     rows.push([c, 'USDJPY demo bot', t]);
+  }
+  const V = window.VAR_ROWS;
+  if (V) {
+    const now = new Date(), today = now.toISOString().slice(0, 10), last = V.length ? V[V.length - 1][1] : null;
+    const age = last ? (new Date(today) - new Date(last)) / 86400000 : null;
+    const stale = V.filter((r) => r[5] === 'open' && (new Date(today) - new Date(r[1])) / 86400000 >= 2).length;
+    let c = 'g', t = last ? 'last trade ' + last : 'no trades yet (starts at the next entry time)';
+    if (age !== null && age >= 4 && now.getUTCDay() >= 1 && now.getUTCDay() <= 5) { c = 'r'; t += '. Nothing traded for ' + Math.round(age) + ' days.'; }
+    if (stale) { c = c === 'r' ? 'r' : 'a'; t += '. ' + stale + ' trade(s) still open after 2+ days, settle may have failed.'; }
+    rows.push([c, 'Demo variants', t]);
   }
   el.innerHTML = '<h2>Health check</h2><div class="card">' + rows.map((x) => '<div class="row"><span>' + dot(x[0]) + esc(x[1]) + '<br><span class="dim">' + esc(x[2]) + '</span></span></div>').join('') +
     '<div class="dim">Green = on schedule. Amber = look soon. Red = something is wrong. If it stays red, open GitHub, Actions tab, and open the latest failed run.</div></div>';
@@ -775,6 +786,43 @@ async function loadJpy() {
   paintHealth();
 }
 
+/* ---------- demo variants (docs/data/variants_trades.csv: variant,date,contract_id,buy_price,payout,status,profit) ---------- */
+const VARIANT_NAMES = {
+  rise_jpy_19: 'USDJPY Rise 4h at 19:00 UTC (opposite of the main bot)',
+  fall_jpy_13: 'USDJPY Fall 4h at 13:00 UTC (New York open)',
+  fall_jpy_07: 'USDJPY Fall 4h at 07:00 UTC (London open)',
+  fall_eur_19: 'EURUSD Fall 4h at 19:00 UTC (different pair)'
+};
+function evidHTML(done) {
+  const n = done.length; if (!n) return '<div class="dim">No finished trades yet.</div>';
+  const wins = done.filter((r) => r[4] === 'won').length, net = done.reduce((a, r) => a + (parseFloat(r[5]) || 0), 0);
+  const st = done.reduce((a, r) => a + (parseFloat(r[2]) || 0), 0), pay = done.reduce((a, r) => a + (parseFloat(r[3]) || 0), 0);
+  const be = pay ? 100 * st / pay : 59.4, p = wins / n, z = 1.96, d = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+  const lo = 100 * (c - m) / d, hi = 100 * (c + m) / d;
+  const verdict = n < 30 ? 'Too early.' : lo > be ? 'Looks like an edge so far.' : hi < be ? 'Losing after costs.' : 'Cannot tell yet.';
+  return `<div class="row"><span>${n} trades · ${wins} won (${(100 * p).toFixed(0)}%)</span><span class="${cls(net)}">${signed(net)}</span></div>
+    <div class="dim">Needs ${be.toFixed(1)}% to break even. Likely range ${lo.toFixed(0)}% to ${hi.toFixed(0)}%. ${verdict}</div>
+    <div class="bar"><i style="width:${Math.min(100, n)}%"></i></div>`;
+}
+async function loadVariants() {
+  const box = $('#variants'); let rows = [];
+  try {
+    const res = await getData('variants_trades.csv');
+    if (res) rows = (await res.text()).trim().split(/\r?\n/).slice(1).map((l) => l.split(',')).filter((r) => r.length >= 7);
+  } catch (e) {}
+  window.VAR_ROWS = rows;
+  const ids = Object.keys(VARIANT_NAMES);
+  const body = ids.map((id) => {
+    const mine = rows.filter((r) => r[0] === id).map((r) => r.slice(1)), done = mine.filter((r) => ['won', 'lost', 'sold'].includes(r[4])), open = mine.filter((r) => r[4] === 'open').length;
+    return `<div class="evid"><b>${esc(VARIANT_NAMES[id])}</b>${open ? ' <span class="dim">· ' + open + ' open</span>' : ''}${evidHTML(done)}</div>`;
+  }).join('');
+  box.innerHTML = `<h2>Demo variants</h2><div class="card">
+    <div class="dim">Four extra demo tests next to the main bot. Comparing them shows whether the direction, the hour or the pair matters. One $1 trade each, on weekdays.</div>
+    ${rows.length ? '' : '<p class="dim">No trades yet. They start at the next entry time (07:00, 13:00 or 19:00 UTC).</p>'}${body}
+    <div class="warn">Demo account only, no real money. Same rule: judge after about 100 trades each, not before.</div></div>`;
+  paintHealth();
+}
+
 async function load() {
   try {
     const res = await getData('report.json');
@@ -788,7 +836,7 @@ async function load() {
     $('#app').innerHTML = '<div class="card"><p>No report yet.</p><p class="dim">The first one appears after the bot runs for the first time (GitHub: Actions tab, run "nightly-bot" manually to start now).</p></div>';
   }
 }
-$('#refresh').onclick = () => { load(); loadJpy(); pull(); };
+$('#refresh').onclick = () => { load(); loadJpy(); loadVariants(); pull(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); pull(); } });
 paintLive();
 paintChart();
@@ -802,6 +850,7 @@ setInterval(() => { if (!document.hidden && !$('#tab-practice').hidden) { simPul
 try { const t = localStorage.getItem('tab'); if (t) showTab(t); } catch (e) {}
 load();
 loadJpy();
+loadVariants();
 pull();
 pullChart();
 pullSentiment();
