@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 concurrency:
   group: nightly-bot
@@ -34,4 +35,13 @@ jobs:
             git commit -m "bot run $(date -u +'%Y-%m-%d %H:%M') UTC"
             git pull --rebase
             git push
+          fi
+      - name: Alert me if something broke
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          t="Alert: nightly-bot failed"
+          if [ -z "$(gh issue list --state open --search "$t in:title" --json number -q '.[0].number')" ]; then
+            gh issue create --title "$t" --body "A run failed. Open the run to see why: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           fi
