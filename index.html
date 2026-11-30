@@ -50,6 +50,9 @@
   .mini { padding:4px 10px; font-size:12px; border-radius:99px; margin-left:4px; }
   .mini.sell { border-color:var(--down); color:var(--down); }
   #simReset { margin-top:6px; }
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:#888}.dot.g{background:#34d399}.dot.a{background:#fbbf24}.dot.r{background:#f87171}
+.bar{height:8px;border-radius:4px;background:rgba(128,128,128,.25);margin:8px 0;overflow:hidden}.bar i{display:block;height:100%;background:#34d399}
+.evid{margin:10px 0;padding-top:6px;border-top:1px solid rgba(128,128,128,.25)}
 </style>
 </head>
 <body>
@@ -87,6 +90,7 @@
 <div class="warn">Your keys are stored only in this browser on this device. They are never put in GitHub and never sent anywhere except to Binance or Deriv. Use keys that can only read: no trading, no withdrawals. Anyone who can open this browser could read saved keys, so use Forget keys before lending your phone.</div>
 </section>
 <section id="tab-bot" hidden>
+<div id="health"></div>
 <div id="jpy"></div>
 <div id="app"><p class="dim">Loading…</p></div>
 </section>
@@ -112,6 +116,49 @@ function chart(runs) {
     <div class="row dim"><span>${money(min)}</span><span>${money(max)}</span></div>`;
 }
 
+function hoursAgo(iso) { return (Date.now() - new Date(iso).getTime()) / 3600000; }
+function ageTxt(h) { return h < 1 ? Math.round(h * 60) + ' min ago' : h < 48 ? h.toFixed(1) + ' hours ago' : Math.round(h / 24) + ' days ago'; }
+const dot = (c) => '<span class="dot ' + c + '"></span>';
+
+function paintHealth() {
+  const el = $('#health'); if (!el) return;
+  const rows = [];
+  if (REPORT) {
+    const h = hoursAgo(REPORT.updated), c = h <= 14 ? 'g' : h <= 26 ? 'a' : 'r';
+    rows.push([c, 'Paper bot', 'last ran ' + ageTxt(h) + (c === 'g' ? '' : '. It should run every 12 hours. Check the Actions tab on GitHub.')]);
+  } else rows.push(['a', 'Paper bot', 'no report loaded yet']);
+  const J = window.JPY_ROWS;
+  if (J) {
+    const now = new Date(), day = now.getUTCDay(), hr = now.getUTCHours() + now.getUTCMinutes() / 60;
+    const today = now.toISOString().slice(0, 10), last = J.length ? J[J.length - 1][0] : null;
+    const due = day >= 1 && day <= 5 && hr >= 19.2;     // a weekday trade should exist after 19:12 UTC
+    const traded = J.some((r) => r[0] === today);
+    const stale = J.filter((r) => r[4] === 'open' && r[0] < today && (new Date(today) - new Date(r[0])) / 86400000 >= 2).length;
+    let c = 'g', t = last ? 'last trade ' + last : 'no trades yet';
+    if (due && !traded) { c = 'r'; t += '. No trade placed today yet, it should have by 19:05 UTC.'; }
+    if (stale) { c = c === 'r' ? 'r' : 'a'; t += '. ' + stale + ' trade(s) still "open" after 2+ days, the settle step may have failed.'; }
+    rows.push([c, 'USDJPY demo bot', t]);
+  }
+  el.innerHTML = '<h2>Health check</h2><div class="card">' + rows.map((x) => '<div class="row"><span>' + dot(x[0]) + esc(x[1]) + '<br><span class="dim">' + esc(x[2]) + '</span></span></div>').join('') +
+    '<div class="dim">Green = on schedule. Amber = look soon. Red = something is wrong. If it stays red, open GitHub, Actions tab, and open the latest failed run.</div></div>';
+}
+
+function reality(r) {
+  const k = r.risk; if (!k) return '';
+  const bot = r.return_pct, hold = k.hold_avg_pct;
+  const beat = hold == null ? '' : (bot >= hold ? 'The bot is beating simply holding.' : 'The bot is behind simply holding BTC and ETH.');
+  const need = Math.max(0, 100 - k.total_trades);
+  return `<h2>Reality check</h2><div class="card">
+    <div class="row"><span>Bot return</span><span class="${cls(bot)}">${bot >= 0 ? '+' : ''}${bot}%</span></div>
+    ${hold != null ? `<div class="row"><span>Just holding BTC and ETH</span><span class="${cls(hold)}">${hold >= 0 ? '+' : ''}${hold}%</span></div>` : ''}
+    <div class="row"><span>Biggest drop from a peak</span><span class="down">-${k.max_drawdown_pct}%</span></div>
+    <div class="row"><span>Longest losing streak (one account)</span><span>${k.worst_losing_streak} trades</span></div>
+    <div class="row"><span>Average profit per trade</span><span class="${k.avg_pnl_per_trade == null ? 'dim' : cls(k.avg_pnl_per_trade)}">${k.avg_pnl_per_trade == null ? 'n/a' : signed(k.avg_pnl_per_trade)}</span></div>
+    <div class="row"><span>Trades so far</span><span>${k.total_trades} of 100</span></div>
+    <div class="bar"><i style="width:${Math.min(100, k.total_trades)}%"></i></div>
+    <div class="dim">${esc(beat)} ${need ? 'About ' + need + ' more trades before the numbers mean much.' : 'Enough trades to start trusting the numbers.'} Costs included: ${r.settings.fee_pct_per_side}% fee and ${r.settings.slippage_pct_per_side != null ? r.settings.slippage_pct_per_side : 0}% slippage per side.</div></div>`;
+}
+
 function render(r) {
   const lr = r.last_run, accts = Object.values(r.accounts);
   const runs = r.runs.slice().reverse().slice(0, 12);
@@ -125,11 +172,13 @@ function render(r) {
       ${lr.errors && lr.errors.length ? `<p class="err">Problem in last run: ${esc(lr.errors.join('; '))}</p>` : ''}
     </div>
 
+    ${reality(r)}
+
     <h2>Run history</h2>
     <div class="card">${runs.map((x) => `<div class="row"><span><span class="tag ${esc(x.label)}">${esc(x.label)}</span> <span class="dim">${esc(when(x.ts))}</span></span><span>${x.new_trades} trades · <span class="${cls(x.change)}">${signed(x.change)}</span></span></div>`).join('')}</div>
 
     <h2>Strategies (live paper)</h2>
-    <div class="card">${accts.map((a) => `<div class="row"><span>${esc(a.name)}<br><span class="dim">${esc(a.symbol)} · ${a.trades} trades${a.win_rate != null ? ' · ' + a.win_rate + '% wins' : ''}${a.open ? ' · open ' + esc(a.open.side) : ''}</span></span><span class="${cls(a.equity - 1000)}">${money(a.equity)}</span></div>`).join('')}</div>
+    <div class="card">${accts.map((a) => `<div class="row"><span>${esc(a.name)}<br><span class="dim">${esc(a.symbol)} · ${a.trades} trades${a.win_rate != null ? ' · ' + a.win_rate + '% wins' : ''}${a.losing_streak ? ' · worst streak ' + a.losing_streak + ' losses' : ''}${a.open ? ' · open ' + esc(a.open.side) : ''}</span></span><span class="${cls(a.equity - 1000)}">${money(a.equity)}</span></div>`).join('')}</div>
 
     <h2>Latest trades</h2>
     <div class="card">${r.trades.length ? r.trades.slice().reverse().slice(0, 15).map((t) => `<div class="row"><span>${esc(t.key.replace('|', ' · '))}<br><span class="dim">${esc(t.side)} · ${esc(t.reason)} · ${esc(when(new Date(t.exit_ts).toISOString()))}</span></span><span class="${cls(t.pnl)}">${signed(t.pnl)}</span></div>`).join('') : '<p class="dim">No finished trades yet. That is normal early on, these strategies trade rarely.</p>'}</div>
@@ -700,15 +749,30 @@ async function loadJpy() {
   const wins = done.filter((r) => r[4] === 'won').length;
   const net = done.reduce((a, r) => a + (parseFloat(r[5]) || 0), 0);
   const open = rows.filter((r) => r[4] === 'open').length;
+  window.JPY_ROWS = rows;
+  const n = done.length, stakeSum = done.reduce((a, r) => a + (parseFloat(r[2]) || 0), 0), paySum = done.reduce((a, r) => a + (parseFloat(r[3]) || 0), 0);
+  const be = paySum ? 100 * stakeSum / paySum : null;                       // win rate needed to break even
+  let lo = null, hi = null;
+  if (n) { const p = wins / n, z = 1.96, d = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); lo = 100 * (c - m) / d; hi = 100 * (c + m) / d; }
+  let cum = 0, peak = 0, dd = 0, run = 0, streak = 0;
+  done.forEach((r) => { const p = parseFloat(r[5]) || 0; cum += p; peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum); run = p < 0 ? run + 1 : 0; streak = Math.max(streak, run); });
+  const verdict = n < 30 ? 'Too early. Under 30 trades tells you almost nothing.' : lo > be ? 'Looks like a real edge so far, but keep going.' : hi < be ? 'Losing after costs. This setup does not seem to work.' : 'Cannot tell yet. The range still includes break-even.';
+  const evidence = n ? `<div class="evid"><div class="row"><span>Win rate</span><span>${(100 * wins / n).toFixed(0)}% <span class="dim">(likely between ${lo.toFixed(0)}% and ${hi.toFixed(0)}%)</span></span></div>
+      <div class="row"><span>Win rate needed to break even</span><span>${be.toFixed(1)}%</span></div>
+      <div class="row"><span>Average profit per trade</span><span class="${cls(net / n)}">${signed(net / n)}</span></div>
+      <div class="row"><span>Biggest drop / longest losing streak</span><span>-$${dd.toFixed(2)} / ${streak}</span></div>
+      <div class="row"><span>Trades so far</span><span>${n} of 100</span></div><div class="bar"><i style="width:${Math.min(100, n)}%"></i></div>
+      <div class="dim">${esc(verdict)}</div></div>` : '';
   const list = rows.slice().reverse().slice(0, 15).map((r) => {
     const p = parseFloat(r[5]);
     return `<div class="row"><span>${esc(r[0])}<br><span class="dim">${esc(r[4])} · stake ${esc(r[2])}</span></span><span class="${isNaN(p) ? 'dim' : cls(p)}">${isNaN(p) ? 'open' : signed(p)}</span></div>`;
   }).join('');
   box.innerHTML = `<h2>USDJPY demo forward test</h2><div class="card">
     ${rows.length ? `<div class="big ${cls(net)}">${signed(net)}</div>
-      <div class="dim">${done.length} closed · ${wins} won${done.length ? ' (' + Math.round(100 * wins / done.length) + '%)' : ''} · ${open} open</div>${list}`
+      <div class="dim">${done.length} closed · ${wins} won${done.length ? ' (' + Math.round(100 * wins / done.length) + '%)' : ''} · ${open} open</div>${evidence}${list}`
       : '<p class="dim">No trades yet. The bot places one demo Fall contract on weekdays at 19:00 UTC (22:00 Nairobi) and fills in results the next morning.</p>'}
-    <div class="warn">Demo account only, no real money. Judge it after at least 30 trades, not before.</div></div>`;
+    <div class="warn">Demo account only, no real money. Judge it after at least 100 trades, not before.</div></div>`;
+  paintHealth();
 }
 
 async function load() {
@@ -718,7 +782,9 @@ async function load() {
     REPORT = await res.json();
     render(REPORT);
     paintLive();
+    paintHealth();
   } catch (e) {
+    paintHealth();
     $('#app').innerHTML = '<div class="card"><p>No report yet.</p><p class="dim">The first one appears after the bot runs for the first time (GitHub: Actions tab, run "nightly-bot" manually to start now).</p></div>';
   }
 }
