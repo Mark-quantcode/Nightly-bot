@@ -819,8 +819,63 @@ function synBuy(side) {
   SYNA.trades = SYNA.trades.slice(0, 300); synSave();
   SYN.msg = 'Bought ' + side.toUpperCase() + ' on ' + (SYN.names[s] || s) + ', ' + usd(st) + ' for ' + n + ' ticks. Entry is the next tick.';
 }
+
+/* detailed price chart: line or candles, grid, price scale, last-price tag, entry lines with win zone, touch crosshair */
+SYN.view = 'line'; SYN.range = 60; SYN.cur = null; SYN.curTimer = null;
+function synChart(sym) {
+  const all = SYN.hist[sym] || [];
+  if (all.length < 3) return '<p class="dim">Collecting ticks… a new one arrives every second or two.</p>';
+  const v = all.slice(-SYN.range), W = 330, H = 200, L = 6, R = 58, T = 10, B = 20, pw = W - L - R, ph = H - T - B;
+  const open = SYNA.trades.filter((t) => t.status === 'open' && t.sym === sym && t.entry != null);
+  let mn = Math.min(...v), mx = Math.max(...v);
+  open.forEach((t) => { mn = Math.min(mn, t.entry); mx = Math.max(mx, t.entry); });
+  const pad = (mx - mn || Math.abs(mx) * 0.0005 || 1) * 0.1; mn -= pad; mx += pad;
+  const X = (i) => L + (v.length === 1 ? 0 : (i / (v.length - 1)) * pw), Y = (q) => T + (1 - (q - mn) / (mx - mn)) * ph;
+  const f = (q) => synFmt(sym, q), last = v[v.length - 1], up = last >= v[0], col = up ? '#34d399' : '#f87171';
+  let g = '<defs><linearGradient id="synG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + col + '" stop-opacity=".30"/><stop offset="1" stop-color="' + col + '" stop-opacity="0"/></linearGradient></defs>';
+  for (let k = 0; k <= 4; k++) {                                             // grid and price scale
+    const q = mn + ((mx - mn) * k) / 4, y = Y(q);
+    g += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="currentColor" stroke-opacity=".12"/><text x="' + (L + pw + 4) + '" y="' + (y + 3).toFixed(1) + '" font-size="9" fill="currentColor" fill-opacity=".6">' + f(q) + '</text>';
+  }
+  open.forEach((t) => {                                                      // win zone for each open trade
+    const y = Y(t.entry), rise = t.side === 'rise', y0 = rise ? T : y, h0 = rise ? y - T : T + ph - y;
+    g += '<rect x="' + L + '" y="' + y0.toFixed(1) + '" width="' + pw + '" height="' + Math.max(0, h0).toFixed(1) + '" fill="#34d399" fill-opacity=".07"/>' +
+      '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#fbbf24" stroke-dasharray="4 3"/>' +
+      '<text x="' + (L + 3) + '" y="' + (y - 3).toFixed(1) + '" font-size="9" fill="#fbbf24">' + t.side.toUpperCase() + ' entry ' + f(t.entry) + ' · tick ' + t.seen + '/' + t.n + '</text>';
+  });
+  if (SYN.view === 'candles') {
+    const k = 5, nC = Math.ceil(v.length / k), cw = Math.max(2, (pw / nC) * 0.6);
+    for (let c = 0; c < nC; c++) {
+      const seg = v.slice(c * k, c * k + k), o = seg[0], cl = seg[seg.length - 1], hi = Math.max(...seg), lo = Math.min(...seg), cx = L + ((c + 0.5) / nC) * pw, cc = cl >= o ? '#34d399' : '#f87171';
+      g += '<line x1="' + cx.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y1="' + Y(hi).toFixed(1) + '" y2="' + Y(lo).toFixed(1) + '" stroke="' + cc + '"/><rect x="' + (cx - cw / 2).toFixed(1) + '" y="' + Math.min(Y(o), Y(cl)).toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + Math.max(1, Math.abs(Y(o) - Y(cl))).toFixed(1) + '" fill="' + cc + '"/>';
+    }
+  } else {
+    const pts = v.map((q, i) => X(i).toFixed(1) + ',' + Y(q).toFixed(1)).join(' ');
+    g += '<polygon points="' + X(0).toFixed(1) + ',' + (T + ph) + ' ' + pts + ' ' + X(v.length - 1).toFixed(1) + ',' + (T + ph) + '" fill="url(#synG)"/><polyline points="' + pts + '" fill="none" stroke="' + col + '" stroke-width="1.8" stroke-linejoin="round"/>';
+  }
+  const yl = Y(last);                                                         // last price tag
+  g += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + yl.toFixed(1) + '" y2="' + yl.toFixed(1) + '" stroke="' + col + '" stroke-opacity=".6" stroke-dasharray="2 3"/><rect x="' + (L + pw + 1) + '" y="' + (yl - 8).toFixed(1) + '" width="' + (R - 2) + '" height="16" rx="3" fill="' + col + '"/><text x="' + (L + pw + 4) + '" y="' + (yl + 3.5).toFixed(1) + '" font-size="9.5" font-weight="700" fill="#06121c">' + f(last) + '</text>' +
+    '<circle cx="' + X(v.length - 1).toFixed(1) + '" cy="' + yl.toFixed(1) + '" r="3" fill="' + col + '"/>';
+  g += '<text x="' + L + '" y="' + (H - 5) + '" font-size="9" fill="currentColor" fill-opacity=".6">' + v.length + ' ticks ago</text><text x="' + (L + pw) + '" y="' + (H - 5) + '" font-size="9" text-anchor="end" fill="currentColor" fill-opacity=".6">now</text>';
+  let readout = '';
+  if (SYN.cur != null) {                                                      // touch crosshair
+    const i = Math.max(0, Math.min(v.length - 1, Math.round(SYN.cur * (v.length - 1)))), cx = X(i), cy = Y(v[i]);
+    g += '<line x1="' + cx.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y1="' + T + '" y2="' + (T + ph) + '" stroke="currentColor" stroke-opacity=".5"/><circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="3.5" fill="#fff" stroke="' + col + '"/>';
+    readout = '<div class="dim" style="margin-bottom:4px">Tick ' + (i - v.length + 1 || 'now') + ' · <b>' + f(v[i]) + '</b> · ' + (v[i] >= v[0] ? '+' : '') + f(v[i] - v[0]) + ' from the start of this view</div>';
+  }
+  const hi = Math.max(...v), lo = Math.min(...v), chg = (last / v[0] - 1) * 100;
+  return readout + '<svg id="synSvg" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block;touch-action:pan-y;color:var(--txt)">' + g + '</svg>' +
+    '<div class="row"><span class="dim">High</span><span>' + f(hi) + '</span></div><div class="row"><span class="dim">Low</span><span>' + f(lo) + '</span></div><div class="row"><span class="dim">Range</span><span>' + f(hi - lo) + '</span></div><div class="row"><span class="dim">Change in view</span><span class="' + cls(chg) + '">' + (chg >= 0 ? '+' : '') + chg.toFixed(3) + '%</span></div>';
+}
+function synCursor(ev) {
+  const svg = ev.target.closest && ev.target.closest('#synSvg'); if (!svg) return;
+  const r = svg.getBoundingClientRect(), pt = ev.touches ? ev.touches[0] : ev, x = ((pt.clientX - r.left) / r.width) * 330;
+  SYN.cur = Math.max(0, Math.min(1, (x - 6) / (330 - 6 - 58)));
+  clearTimeout(SYN.curTimer); SYN.curTimer = setTimeout(() => { SYN.cur = null; paintSyn(); }, 3000); paintSyn();
+}
 function paintSynForm() {
   $('#synForm').innerHTML = '<div id="synPrice"></div>' +
+    '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><span style="flex:1"></span><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button></div>' +
     '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal">' +
     '<label class="dim">Duration</label><select id="synTicks" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"><option value="5">5 ticks</option><option value="10">10 ticks</option><option value="20">20 ticks</option></select>' +
     '<div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="rise">Rise</button><button class="act" style="flex:1" data-syn="fall">Fall</button></div>' +
@@ -835,8 +890,9 @@ function paintSyn() {
     return '<div class="row" data-synsel="' + esc(s) + '" style="cursor:pointer;' + (on ? 'outline:1px solid var(--acc);border-radius:8px;padding:6px;' : '') + '"><span>' + esc(SYN.names[s] || s) + '<br><span class="dim">since you opened: <span class="' + cls(ch) + '">' + (ch >= 0 ? '+' : '') + ch.toFixed(3) + '%</span></span></span><span style="width:90px">' + spark(h.slice(-40), 90, 26, ch >= 0 ? '#34d399' : '#f87171') + '</span><span>' + synFmt(s, p) + '</span></div>';
   }).join('') : '<p class="dim">Waiting for the live list…</p>';
   const s = SYN.sel, h = (s && SYN.hist[s]) || [];
-  $('#synPrice').innerHTML = s ? '<div class="dim">' + esc(SYN.names[s] || s) + ' · last ' + h.length + ' ticks</div><div class="big">' + synFmt(s, SYN.px[s]) + '</div>' + spark(h.slice(-100), 300, 70, '#38bdf8') : '<p class="dim">Pick an index from the list above.</p>';
+  $('#synPrice').innerHTML = s ? '<div class="dim">' + esc(SYN.names[s] || s) + '</div><div class="big">' + synFmt(s, SYN.px[s]) + '</div>' + synChart(s) : '<p class="dim">Pick an index from the list above.</p>';
   const m = $('#synMsg'); if (m) m.textContent = SYN.msg;
+  document.querySelectorAll('#synCtl button').forEach((b) => { const k = b.dataset.syn; b.style.borderColor = (k === 'v:' + SYN.view || k === 'r:' + SYN.range) ? 'var(--acc)' : ''; b.style.color = (k === 'v:' + SYN.view || k === 'r:' + SYN.range) ? 'var(--acc)' : ''; });
   const tr = SYNA.trades, open = tr.filter((t) => t.status === 'open'), done = tr.filter((t) => t.status !== 'open');
   const wins = done.filter((t) => t.status === 'won').length, net = done.reduce((a, t) => a + t.pnl, 0), be = 100 / SYN_PAYOUT;
   $('#synTop').innerHTML = '<div class="dim">Fake balance</div><div class="big">' + usd(SYNA.cash) + '</div>' +
@@ -844,11 +900,15 @@ function paintSyn() {
   $('#synOpen').innerHTML = open.length ? open.map((t) => '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + (t.entry == null ? 'waiting for entry tick' : 'entry ' + synFmt(t.sym, t.entry) + ' · tick ' + t.seen + ' of ' + t.n) + '</span></span><span>' + usd(t.stake) + '</span></div>').join('') : '<p class="dim">No open trades.</p>';
   $('#synHist').innerHTML = done.length ? done.slice(0, 15).map((t) => '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + synFmt(t.sym, t.entry) + ' to ' + synFmt(t.sym, t.exit) + ' · ' + t.n + ' ticks</span></span><span class="' + cls(t.pnl) + '">' + signed(t.pnl) + '</span></div>').join('') : '<p class="dim">No finished trades yet.</p>';
 }
+$('#tab-synth').addEventListener('pointerdown', synCursor);
+$('#tab-synth').addEventListener('pointermove', (ev) => { if (ev.buttons || ev.pointerType === 'touch') synCursor(ev); });
 $('#tab-synth').addEventListener('click', (ev) => {
   const row = ev.target.closest('[data-synsel]'); if (row) { SYN.sel = row.dataset.synsel; SYN.msg = ''; paintSyn(); return; }
   const b = ev.target.closest('button'); if (!b || !b.dataset.syn) return;
   const a = b.dataset.syn;
   if (a === 'rise' || a === 'fall') synBuy(a);
+  else if (a.indexOf('v:') === 0) SYN.view = a.slice(2);
+  else if (a.indexOf('r:') === 0) SYN.range = +a.slice(2);
   else if (a === 'reset') {
     if (!SYN.armed) { SYN.armed = true; b.textContent = 'Tap again to reset to ' + usd(SYN_START); setTimeout(() => { SYN.armed = false; b.textContent = 'Reset fake balance'; }, 4000); return; }
     SYNA = synFresh(); synSave(); SYN.msg = 'Fake balance reset.'; SYN.armed = false; b.textContent = 'Reset fake balance';
