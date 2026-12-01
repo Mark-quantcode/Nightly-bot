@@ -619,7 +619,7 @@ const CRED = {};
 function credSet(n, v, remember) { CRED[n] = v; try { if (remember) localStorage.setItem('cred_' + n, JSON.stringify(v)); else localStorage.removeItem('cred_' + n); } catch (e) {} }
 function credForget(n) { CRED[n] = null; try { localStorage.removeItem('cred_' + n); } catch (e) {} }
 function credSaved(n) { try { return !!localStorage.getItem('cred_' + n); } catch (e) { return false; } }
-const netMsg = (what) => 'Could not reach ' + what + ' from the browser. You may be offline, or ' + what + ' may not allow requests straight from a web page (CORS).';
+const netMsg = (what) => 'Could not reach ' + what + ' from the browser (tried every address). Your network or phone may be blocking it. Try mobile data instead of wifi, or turn off any VPN, private DNS or ad blocker.';
 const errMsg = (e, what) => (e instanceof TypeError ? netMsg(what) : e.message);
 const nowTxt = () => new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
 
@@ -629,10 +629,15 @@ async function hmacHex(secret, msg) {
   return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const BN_HOSTS = ['https://api.binance.com', 'https://api1.binance.com', 'https://api2.binance.com', 'https://api3.binance.com', 'https://api4.binance.com', 'https://api-gcp.binance.com'];
 async function binanceSigned(path, extra, key, secret, off) {
   const q = 'timestamp=' + (Date.now() + off) + '&recvWindow=10000' + (extra ? '&' + extra : '');
   const sig = await hmacHex(secret, q);
-  const res = await fetch('https://api.binance.com' + path + '?' + q + '&signature=' + sig, {headers: {'X-MBX-APIKEY': key}});
+  let res = null, last = null;
+  for (const h of BN_HOSTS) {        // try each Binance address until one is reachable from this network
+    try { res = await fetch(h + path + '?' + q + '&signature=' + sig, {headers: {'X-MBX-APIKEY': key}}); BN_HOSTS.splice(0, 0, BN_HOSTS.splice(BN_HOSTS.indexOf(h), 1)[0]); break; } catch (e) { last = e; }
+  }
+  if (!res) throw last || new TypeError('network');
   let j = {}; try { j = await res.json(); } catch (e) {}
   if (!res.ok) throw new Error(j && j.msg ? 'Binance: ' + j.msg : 'Binance: HTTP ' + res.status);
   return j;
@@ -658,7 +663,7 @@ async function refreshBinance() {
   if (AC_BUSY.bn) return; AC_BUSY.bn = true;
   try {
     let off = 0;
-    try { const t = await (await fetch('https://api.binance.com/api/v3/time')).json(); if (t.serverTime) off = t.serverTime - Date.now(); } catch (e) {}
+    for (const h of BN_HOSTS) { try { const t = await (await fetch(h + '/api/v3/time')).json(); if (t.serverTime) { off = t.serverTime - Date.now(); break; } } catch (e) {} }
     const [acc, P] = await Promise.all([binanceSigned('/api/v3/account', 'omitZeroBalances=true', c.key, c.secret, off), binancePrices()]);
     let warn = '';
     try {
