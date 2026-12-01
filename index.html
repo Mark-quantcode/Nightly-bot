@@ -751,9 +751,9 @@ $('#tab-accounts').addEventListener('click', async (ev) => {
 const SYN_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const SYN_PAYOUT = 1.9, SYN_START = 1000;      // a win returns stake x 1.9 (about; the real payout varies), a loss loses the stake
 const SYN_FALLBACK = [['R_10', 'Volatility 10 Index'], ['R_25', 'Volatility 25 Index'], ['R_50', 'Volatility 50 Index'], ['R_75', 'Volatility 75 Index'], ['R_100', 'Volatility 100 Index'], ['1HZ10V', 'Volatility 10 (1s) Index'], ['1HZ25V', 'Volatility 25 (1s) Index'], ['1HZ50V', 'Volatility 50 (1s) Index'], ['1HZ75V', 'Volatility 75 (1s) Index'], ['1HZ100V', 'Volatility 100 (1s) Index']];
-const SYN = {ws: null, ok: false, started: false, syms: [], names: {}, pip: {}, px: {}, first: {}, hist: {}, sel: null, msg: '', err: '', armed: false};
-function synFresh() { return {cash: SYN_START, trades: []}; }
-function synLoad() { try { const j = JSON.parse(localStorage.getItem('synth_v1') || 'null'); if (j && typeof j.cash === 'number' && Array.isArray(j.trades)) return j; } catch (e) {} return synFresh(); }
+const SYN = {group: {}, ws: null, ok: false, started: false, syms: [], names: {}, pip: {}, px: {}, first: {}, hist: {}, sel: null, msg: '', err: '', armed: false};
+function synFresh() { return {cash: SYN_START, trades: [], mults: []}; }
+function synLoad() { try { const j = JSON.parse(localStorage.getItem('synth_v1') || 'null'); if (j && typeof j.cash === 'number' && Array.isArray(j.trades)) { if (!Array.isArray(j.mults)) j.mults = []; return j; } } catch (e) {} return synFresh(); }
 let SYNA = synLoad();
 function synSave() { try { localStorage.setItem('synth_v1', JSON.stringify(SYNA)); } catch (e) {} }
 const synFmt = (s, p) => p == null ? '-' : p.toFixed(SYN.pip[s] != null ? SYN.pip[s] : 2);
@@ -773,9 +773,14 @@ function synConnect() {
   ws.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.msg_type === 'active_symbols' && Array.isArray(m.active_symbols)) {
-      const pick = m.active_symbols.filter((a) => /^(R_|1HZ|BOOM|CRASH|JD|stpRNG|RDBULL|RDBEAR|DRIFT)/i.test(a.underlying_symbol || '') || /^(Volatility|Boom|Crash|Jump|Step|Drift|Bull|Bear)/i.test(a.underlying_symbol_name || ''));
-      pick.slice(0, 16).forEach((a) => { synAdd(a.underlying_symbol, a.underlying_symbol_name); if (a.pip_size != null) SYN.pip[a.underlying_symbol] = Math.max(0, Math.round(-Math.log10(a.pip_size))) || (a.pip_size >= 1 ? 0 : 2); });
+      const isCry = (a) => /crypto/i.test(a.market || '') || /^cry/i.test(a.underlying_symbol || '') || /^(BTC|ETH|LTC|Bitcoin|Ethereum|Litecoin)/i.test(a.underlying_symbol_name || '');
+      const isSyn = (a) => /^(R_|1HZ|BOOM|CRASH|JD|stpRNG|RDBULL|RDBEAR|DRIFT)/i.test(a.underlying_symbol || '') || /^(Volatility|Boom|Crash|Jump|Step|Drift|Bull|Bear)/i.test(a.underlying_symbol_name || '');
+      const live = m.active_symbols.filter((a) => !a.is_trading_suspended);
+      const pick = live.filter(isSyn).slice(0, 16).concat(live.filter((a) => isCry(a) && !isSyn(a)).slice(0, 8));
+      pick.forEach((a) => { SYN.group[a.underlying_symbol] = isCry(a) && !isSyn(a) ? 'Crypto' : 'Synthetic'; });
+      pick.forEach((a) => { synAdd(a.underlying_symbol, a.underlying_symbol_name); if (a.pip_size != null) SYN.pip[a.underlying_symbol] = Math.max(0, Math.round(-Math.log10(a.pip_size))) || (a.pip_size >= 1 ? 0 : 2); });
       if (!SYN.syms.length) SYN_FALLBACK.forEach((x) => synAdd(x[0], x[1]));
+      if (!SYN.syms.some((x) => SYN.group[x] === 'Crypto')) [['cryBTCUSD', 'BTC/USD'], ['cryETHUSD', 'ETH/USD']].forEach((x) => { SYN.group[x[0]] = 'Crypto'; synAdd(x[0], x[1]); });   // guess; dropped silently if the feed does not know it
       SYN.syms.forEach(synSubscribe);
       if (!SYN.sel) SYN.sel = SYN.syms[0];
     } else if (m.msg_type === 'tick' && m.tick) {
@@ -797,6 +802,13 @@ function synConnect() {
 /* settle practice contracts: the entry price is the first tick after you buy, the result is the price N ticks later */
 function synTick(s, q) {
   let changed = false;
+  SYNA.mults.forEach((m) => {
+    if (m.status !== 'open' || m.sym !== s) return;
+    const pnl = multPnl(m, q);
+    if (pnl <= -m.stake) multClose(m, q, 'stopped out');
+    else if (m.sl && pnl <= -m.sl) multClose(m, q, 'stop loss');
+    else if (m.tp && pnl >= m.tp) multClose(m, q, 'take profit');
+  });
   SYNA.trades.forEach((t) => {
     if (t.status !== 'open' || t.sym !== s) return;
     if (t.entry == null) { t.entry = q; t.seen = 0; changed = true; return; }
@@ -808,6 +820,26 @@ function synTick(s, q) {
     }
   });
   if (changed) synSave();
+}
+/* Multipliers: profit or loss = stake x multiplier x price change, so a x10 move of 0.1% is +-1% of your stake. You can lose at most your stake (stop out). */
+const MULT_FEE = 0.0005;                       // about 0.05% of stake x multiplier, charged when you open (an estimate; Deriv's real commission varies)
+SYN.mode = 'rf';
+const multPnl = (m, q) => m.stake * m.mult * ((q / m.entry) - 1) * (m.side === 'up' ? 1 : -1);
+function multClose(m, q, why) {
+  const pnl = Math.max(-m.stake, multPnl(m, q));
+  m.status = 'closed'; m.exit = q; m.pnl = pnl; m.why = why; m.closed = Date.now();
+  SYNA.cash += Math.max(0, m.stake + pnl); synSave();
+}
+function multBuy(side) {
+  const s = SYN.sel, st = parseFloat($('#synStake').value), mult = parseInt($('#synMult').value, 10) || 2, q = SYN.px[s];
+  const sl = parseFloat($('#synSL').value), tp = parseFloat($('#synTP').value), fee = st * mult * MULT_FEE;
+  if (!s || q == null) { SYN.msg = 'Wait for a live price first.'; return; }
+  if (!(st >= 1)) { SYN.msg = 'Stake must be at least $1.'; return; }
+  if (st + fee > SYNA.cash) { SYN.msg = 'Not enough fake balance. You have ' + usd(SYNA.cash) + '.'; return; }
+  SYNA.cash -= st + fee;
+  SYNA.mults.unshift({id: Date.now(), sym: s, side: side, stake: st, mult: mult, entry: q, sl: sl > 0 ? sl : null, tp: tp > 0 ? tp : null, fee: fee, status: 'open', t: Date.now()});
+  SYNA.mults = SYNA.mults.slice(0, 300); synSave();
+  SYN.msg = 'Opened ' + side.toUpperCase() + ' x' + mult + ' on ' + (SYN.names[s] || s) + ' at ' + synFmt(s, q) + '. Fee ' + usd(fee) + '. Stop out if you lose ' + usd(st) + '.';
 }
 function synBuy(side) {
   const s = SYN.sel, st = parseFloat($('#synStake').value), n = parseInt($('#synTicks').value, 10) || 5;
@@ -828,7 +860,8 @@ function synChart(sym) {
   const v = all.slice(-SYN.range), W = 330, H = 200, L = 6, R = 58, T = 10, B = 20, pw = W - L - R, ph = H - T - B;
   const open = SYNA.trades.filter((t) => t.status === 'open' && t.sym === sym && t.entry != null);
   let mn = Math.min(...v), mx = Math.max(...v);
-  open.forEach((t) => { mn = Math.min(mn, t.entry); mx = Math.max(mx, t.entry); });
+  const mo = SYNA.mults.filter((m) => m.status === 'open' && m.sym === sym);
+  open.concat(mo).forEach((t) => { mn = Math.min(mn, t.entry); mx = Math.max(mx, t.entry); });
   const pad = (mx - mn || Math.abs(mx) * 0.0005 || 1) * 0.1; mn -= pad; mx += pad;
   const X = (i) => L + (v.length === 1 ? 0 : (i / (v.length - 1)) * pw), Y = (q) => T + (1 - (q - mn) / (mx - mn)) * ph;
   const f = (q) => synFmt(sym, q), last = v[v.length - 1], up = last >= v[0], col = up ? '#34d399' : '#f87171';
@@ -842,6 +875,10 @@ function synChart(sym) {
     g += '<rect x="' + L + '" y="' + y0.toFixed(1) + '" width="' + pw + '" height="' + Math.max(0, h0).toFixed(1) + '" fill="#34d399" fill-opacity=".07"/>' +
       '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#fbbf24" stroke-dasharray="4 3"/>' +
       '<text x="' + (L + 3) + '" y="' + (y - 3).toFixed(1) + '" font-size="9" fill="#fbbf24">' + t.side.toUpperCase() + ' entry ' + f(t.entry) + ' · tick ' + t.seen + '/' + t.n + '</text>';
+  });
+  mo.forEach((m, i) => {                                                    // multiplier position: entry line with live profit
+    const y = Y(m.entry), pnl = multPnl(m, last);
+    g += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#38bdf8" stroke-dasharray="6 3"/><text x="' + (L + 3) + '" y="' + (y + 11 + i * 0).toFixed(1) + '" font-size="9" fill="#38bdf8">' + m.side.toUpperCase() + ' x' + m.mult + ' entry ' + f(m.entry) + ' · ' + (pnl >= 0 ? '+' : '-') + '$' + Math.abs(pnl).toFixed(2) + '</text>';
   });
   if (SYN.view === 'candles') {
     const k = 5, nC = Math.ceil(v.length / k), cw = Math.max(2, (pw / nC) * 0.6);
@@ -876,29 +913,43 @@ function synCursor(ev) {
 function paintSynForm() {
   $('#synForm').innerHTML = '<div id="synPrice"></div>' +
     '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><span style="flex:1"></span><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button></div>' +
+    '<div style="display:flex;gap:6px;margin:6px 0" id="synModes"><button class="mini" style="flex:1" data-syn="mode:rf">Rise / Fall</button><button class="mini" style="flex:1" data-syn="mode:mu">Multipliers</button></div>' +
     '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal">' +
-    '<label class="dim">Duration</label><select id="synTicks" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"><option value="5">5 ticks</option><option value="10">10 ticks</option><option value="20">20 ticks</option></select>' +
-    '<div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="rise">Rise</button><button class="act" style="flex:1" data-syn="fall">Fall</button></div>' +
+    '<div id="synMuBox" hidden><label class="dim">Multiplier</label><select id="synMult" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"><option value="2" selected>x2</option><option value="5">x5</option><option value="10">x10</option><option value="20">x20</option><option value="50">x50</option><option value="100">x100</option></select>' +
+    '<label class="dim">Stop loss in dollars (optional)</label><input type="number" id="synSL" placeholder="e.g. 5" min="0" step="1" inputmode="decimal">' +
+    '<label class="dim">Take profit in dollars (optional)</label><input type="number" id="synTP" placeholder="e.g. 10" min="0" step="1" inputmode="decimal">' +
+    '<div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="up">Up</button><button class="act" style="flex:1" data-syn="down">Down</button></div>' +
+    '<p class="dim" id="synMuNote" style="margin:8px 0 0"></p></div>' +
+    '<div id="synRfBox"><label class="dim">Duration</label><select id="synTicks" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"><option value="5">5 ticks</option><option value="10">10 ticks</option><option value="20">20 ticks</option></select>' +
+    '<div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="rise">Rise</button><button class="act" style="flex:1" data-syn="fall">Fall</button></div></div>' +
     '<p class="dim" id="synMsg" style="margin:8px 0 0"></p>';
 }
 function paintSyn() {
   if (!$('#synList')) return;
   if (SYN.err && !SYN.ok) $('#synHead').innerHTML = '<p class="err">' + esc(SYN.err) + '</p>';
-  else $('#synHead').innerHTML = '<div class="dim">' + (SYN.ok ? dot('g') + 'Live from Deriv' : dot('a') + 'Connecting…') + ' · ' + SYN.syms.length + ' indices</div>';
+  else $('#synHead').innerHTML = '<div class="dim">' + (SYN.ok ? dot('g') + 'Live from Deriv' : dot('a') + 'Connecting…') + ' · ' + SYN.syms.length + ' markets</div>';
   $('#synList').innerHTML = SYN.syms.length ? SYN.syms.map((s) => {
     const p = SYN.px[s], h = SYN.hist[s] || [], ch = p != null && SYN.first[s] ? (p / SYN.first[s] - 1) * 100 : 0, on = s === SYN.sel;
-    return '<div class="row" data-synsel="' + esc(s) + '" style="cursor:pointer;' + (on ? 'outline:1px solid var(--acc);border-radius:8px;padding:6px;' : '') + '"><span>' + esc(SYN.names[s] || s) + '<br><span class="dim">since you opened: <span class="' + cls(ch) + '">' + (ch >= 0 ? '+' : '') + ch.toFixed(3) + '%</span></span></span><span style="width:90px">' + spark(h.slice(-40), 90, 26, ch >= 0 ? '#34d399' : '#f87171') + '</span><span>' + synFmt(s, p) + '</span></div>';
+    return '<div class="row" data-synsel="' + esc(s) + '" style="cursor:pointer;' + (on ? 'outline:1px solid var(--acc);border-radius:8px;padding:6px;' : '') + '"><span>' + esc(SYN.names[s] || s) + (SYN.group[s] === 'Crypto' ? ' <span class="tag">crypto</span>' : '') + '<br><span class="dim">since you opened: <span class="' + cls(ch) + '">' + (ch >= 0 ? '+' : '') + ch.toFixed(3) + '%</span></span></span><span style="width:90px">' + spark(h.slice(-40), 90, 26, ch >= 0 ? '#34d399' : '#f87171') + '</span><span>' + synFmt(s, p) + '</span></div>';
   }).join('') : '<p class="dim">Waiting for the live list…</p>';
   const s = SYN.sel, h = (s && SYN.hist[s]) || [];
   $('#synPrice').innerHTML = s ? '<div class="dim">' + esc(SYN.names[s] || s) + '</div><div class="big">' + synFmt(s, SYN.px[s]) + '</div>' + synChart(s) : '<p class="dim">Pick an index from the list above.</p>';
   const m = $('#synMsg'); if (m) m.textContent = SYN.msg;
+  const mb = $('#synMuBox'), rb = $('#synRfBox'); if (mb) { mb.hidden = SYN.mode !== 'mu'; rb.hidden = SYN.mode === 'mu'; }
+  document.querySelectorAll('#synModes button').forEach((b) => { const on = b.dataset.syn === 'mode:' + SYN.mode; b.style.borderColor = on ? 'var(--acc)' : ''; b.style.color = on ? 'var(--acc)' : ''; });
+  const mn2 = $('#synMuNote'); if (mn2) { const st = parseFloat(($('#synStake') || {}).value) || 0, mu = parseInt(($('#synMult') || {}).value, 10) || 2; mn2.textContent = 'Exposure ' + usd(st * mu) + ' (stake x multiplier). A 1% price move changes your result by about ' + usd(st * mu * 0.01) + '. Fee about ' + usd(st * mu * MULT_FEE) + '. You can lose at most your stake. These indices move only a small fraction of a percent, so low multipliers give small results.'; }
   document.querySelectorAll('#synCtl button').forEach((b) => { const k = b.dataset.syn; b.style.borderColor = (k === 'v:' + SYN.view || k === 'r:' + SYN.range) ? 'var(--acc)' : ''; b.style.color = (k === 'v:' + SYN.view || k === 'r:' + SYN.range) ? 'var(--acc)' : ''; });
   const tr = SYNA.trades, open = tr.filter((t) => t.status === 'open'), done = tr.filter((t) => t.status !== 'open');
-  const wins = done.filter((t) => t.status === 'won').length, net = done.reduce((a, t) => a + t.pnl, 0), be = 100 / SYN_PAYOUT;
+  const mOpen = SYNA.mults.filter((x) => x.status === 'open'), mDone = SYNA.mults.filter((x) => x.status === 'closed');
+  const openMu = mOpen.reduce((a, x) => a + (SYN.px[x.sym] != null ? multPnl(x, SYN.px[x.sym]) : 0), 0);
+  const wins = done.filter((t) => t.status === 'won').length + mDone.filter((x) => x.pnl > 0).length, net = done.reduce((a, t) => a + t.pnl, 0) + mDone.reduce((a, x) => a + x.pnl - x.fee, 0), be = 100 / SYN_PAYOUT, nAll = done.length + mDone.length;
   $('#synTop').innerHTML = '<div class="dim">Fake balance</div><div class="big">' + usd(SYNA.cash) + '</div>' +
-    '<div class="dim">' + done.length + ' closed' + (done.length ? ' · ' + wins + ' won (' + Math.round(100 * wins / done.length) + '%) · net <span class="' + cls(net) + '">' + signed(net) + '</span>' : '') + ' · needs ' + be.toFixed(1) + '% wins to break even</div>';
-  $('#synOpen').innerHTML = open.length ? open.map((t) => '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + (t.entry == null ? 'waiting for entry tick' : 'entry ' + synFmt(t.sym, t.entry) + ' · tick ' + t.seen + ' of ' + t.n) + '</span></span><span>' + usd(t.stake) + '</span></div>').join('') : '<p class="dim">No open trades.</p>';
-  $('#synHist').innerHTML = done.length ? done.slice(0, 15).map((t) => '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + synFmt(t.sym, t.entry) + ' to ' + synFmt(t.sym, t.exit) + ' · ' + t.n + ' ticks</span></span><span class="' + cls(t.pnl) + '">' + signed(t.pnl) + '</span></div>').join('') : '<p class="dim">No finished trades yet.</p>';
+    (mOpen.length ? '<div class="dim">Open multipliers right now: <span class="' + cls(openMu) + '">' + signed(openMu) + '</span></div>' : '') +
+    '<div class="dim">' + nAll + ' closed' + (nAll ? ' · ' + wins + ' won (' + Math.round(100 * wins / nAll) + '%) · net <span class="' + cls(net) + '">' + signed(net) + '</span>' : '') + ' · Rise/Fall needs ' + be.toFixed(1) + '% wins to break even</div>';
+  const muRow = (x) => { const q = SYN.px[x.sym], pnl = q != null ? multPnl(x, q) : 0; return '<div class="row"><span>' + esc(x.side.toUpperCase()) + ' x' + x.mult + ' ' + esc(SYN.names[x.sym] || x.sym) + '<br><span class="dim">entry ' + synFmt(x.sym, x.entry) + ' · stake ' + usd(x.stake) + (x.sl ? ' · SL ' + usd(x.sl) : '') + (x.tp ? ' · TP ' + usd(x.tp) : '') + '</span></span><span style="text-align:right"><span class="' + cls(pnl) + '">' + signed(pnl) + '</span><br><button class="mini" data-syn="close:' + x.id + '">Close</button></span></div>'; };
+  $('#synOpen').innerHTML = (open.length || mOpen.length) ? mOpen.map(muRow).join('') + open.map((t) => '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + (t.entry == null ? 'waiting for entry tick' : 'entry ' + synFmt(t.sym, t.entry) + ' · tick ' + t.seen + ' of ' + t.n) + '</span></span><span>' + usd(t.stake) + '</span></div>').join('') : '<p class="dim">No open trades.</p>';
+  const items = done.map((t) => ({ts: t.t, h: null, t: t})).concat(mDone.map((x) => ({ts: x.closed, x: x}))).sort((a, b) => b.ts - a.ts).slice(0, 15);
+  $('#synHist').innerHTML = items.length ? items.map((it) => it.x ? '<div class="row"><span>' + esc(it.x.side.toUpperCase()) + ' x' + it.x.mult + ' ' + esc(SYN.names[it.x.sym] || it.x.sym) + '<br><span class="dim">' + synFmt(it.x.sym, it.x.entry) + ' to ' + synFmt(it.x.sym, it.x.exit) + ' · ' + esc(it.x.why) + ' · fee ' + usd(it.x.fee) + '</span></span><span class="' + cls(it.x.pnl - it.x.fee) + '">' + signed(it.x.pnl - it.x.fee) + '</span></div>' : (function (t) { return '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + synFmt(t.sym, t.entry) + ' to ' + synFmt(t.sym, t.exit) + ' · ' + t.n + ' ticks</span></span><span class="' + cls(t.pnl) + '">' + signed(t.pnl) + '</span></div>'; })(it.t)).join('') : '<p class="dim">No finished trades yet.</p>';
 }
 $('#tab-synth').addEventListener('pointerdown', synCursor);
 $('#tab-synth').addEventListener('pointermove', (ev) => { if (ev.buttons || ev.pointerType === 'touch') synCursor(ev); });
@@ -907,6 +958,9 @@ $('#tab-synth').addEventListener('click', (ev) => {
   const b = ev.target.closest('button'); if (!b || !b.dataset.syn) return;
   const a = b.dataset.syn;
   if (a === 'rise' || a === 'fall') synBuy(a);
+  else if (a === 'up' || a === 'down') multBuy(a);
+  else if (a.indexOf('mode:') === 0) { SYN.mode = a.slice(5); SYN.msg = ''; }
+  else if (a.indexOf('close:') === 0) { const m = SYNA.mults.find((x) => String(x.id) === a.slice(6)); if (m && m.status === 'open' && SYN.px[m.sym] != null) { multClose(m, SYN.px[m.sym], 'closed by you'); SYN.msg = 'Closed at ' + synFmt(m.sym, SYN.px[m.sym]) + ', result ' + signed(m.pnl - m.fee) + ' after the fee.'; } }
   else if (a.indexOf('v:') === 0) SYN.view = a.slice(2);
   else if (a.indexOf('r:') === 0) SYN.range = +a.slice(2);
   else if (a === 'reset') {
