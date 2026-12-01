@@ -31,8 +31,8 @@
   .chips button { padding:5px 10px; font-size:13px; border-radius:99px; }
   .chips button.on { background:#0b3a53; border-color:var(--acc); color:var(--acc); }
   .key { font-size:12px; display:flex; gap:12px; margin-top:4px; }
-  .tabs { display:flex; gap:6px; margin-top:14px; position:sticky; top:0; background:var(--bg); padding:6px 0; z-index:2; }
-  .tabs button { flex:1; border-radius:99px; }
+  .tabs { overflow-x:auto; display:flex; gap:6px; margin-top:14px; position:sticky; top:0; background:var(--bg); padding:6px 0; z-index:2; }
+  .tabs button { flex:1 0 auto; border-radius:99px; }
   .tabs button.on { background:#0b3a53; border-color:var(--acc); color:var(--acc); }
   details { background:var(--card); border-radius:14px; padding:12px 14px; margin-bottom:8px; }
   summary { cursor:pointer; font-weight:600; }
@@ -57,7 +57,7 @@
 </head>
 <body>
 <div class="top"><h1>Nightly Bot <span class="dim">· paper trading</span></h1><button id="refresh">Refresh</button></div>
-<nav class="tabs"><button data-tab="markets" class="on">Markets</button><button data-tab="practice">Practice</button><button data-tab="accounts">Accounts</button><button data-tab="bot">Bot</button><button data-tab="learn">Learn</button></nav>
+<nav class="tabs"><button data-tab="markets" class="on">Markets</button><button data-tab="practice">Practice</button><button data-tab="synth">Synth</button><button data-tab="accounts">Accounts</button><button data-tab="bot">Bot</button><button data-tab="learn">Learn</button></nav>
 <section id="tab-markets">
 <h2>Live prices <span class="dim" id="liveStatus"></span></h2>
 <div class="card" id="live"><p class="dim">Loading prices…</p></div>
@@ -67,6 +67,19 @@
 <div class="card" id="sentiment"><p class="dim">Loading sentiment…</p></div>
 <h2>Markets open now</h2>
 <div class="card" id="sessions"></div>
+</section>
+<section id="tab-synth" hidden>
+<h2>Synthetic indices <span class="dim">· fake money, live Deriv prices</span></h2>
+<div class="card" id="synTop"></div>
+<div class="card"><div id="synHead"></div><div id="synList"></div></div>
+<h2>Trade</h2>
+<div class="card" id="synForm"></div>
+<h2>Open trades</h2>
+<div class="card" id="synOpen"></div>
+<h2>History</h2>
+<div class="card" id="synHist"></div>
+<div class="card"><button class="mini" data-syn="reset">Reset fake balance</button></div>
+<div class="warn">Practice only. These are Deriv's real simulated-market prices, but the trades here use fake money. Deriv synthetic indices are random by design, so no strategy can predict them. The real payout on Deriv varies, 1.9x here is an estimate. Every trade loses a little on average, as it would on Deriv.</div>
 </section>
 <section id="tab-practice" hidden>
 <h2>Practice trading <span class="dim">· fake money, live prices</span></h2>
@@ -734,13 +747,123 @@ $('#tab-accounts').addEventListener('click', async (ev) => {
   } else if (a === 'dvForget') { credForget('deriv'); $('#dvOut').innerHTML = ''; paintAcStatus(); }
 });
 
+/* ---------- synthetic indices: live Deriv public feed + fake-money practice (no login, no real money) ---------- */
+const SYN_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
+const SYN_PAYOUT = 1.9, SYN_START = 1000;      // a win returns stake x 1.9 (about; the real payout varies), a loss loses the stake
+const SYN_FALLBACK = [['R_10', 'Volatility 10 Index'], ['R_25', 'Volatility 25 Index'], ['R_50', 'Volatility 50 Index'], ['R_75', 'Volatility 75 Index'], ['R_100', 'Volatility 100 Index'], ['1HZ10V', 'Volatility 10 (1s) Index'], ['1HZ25V', 'Volatility 25 (1s) Index'], ['1HZ50V', 'Volatility 50 (1s) Index'], ['1HZ75V', 'Volatility 75 (1s) Index'], ['1HZ100V', 'Volatility 100 (1s) Index']];
+const SYN = {ws: null, ok: false, started: false, syms: [], names: {}, pip: {}, px: {}, first: {}, hist: {}, sel: null, msg: '', err: '', armed: false};
+function synFresh() { return {cash: SYN_START, trades: []}; }
+function synLoad() { try { const j = JSON.parse(localStorage.getItem('synth_v1') || 'null'); if (j && typeof j.cash === 'number' && Array.isArray(j.trades)) return j; } catch (e) {} return synFresh(); }
+let SYNA = synLoad();
+function synSave() { try { localStorage.setItem('synth_v1', JSON.stringify(SYNA)); } catch (e) {} }
+const synFmt = (s, p) => p == null ? '-' : p.toFixed(SYN.pip[s] != null ? SYN.pip[s] : 2);
+function spark(v, w, h, color) {
+  if (v.length < 2) return '';
+  const mn = Math.min(...v), mx = Math.max(...v), sp = mx - mn || 1;
+  const pts = v.map((y, i) => (i / (v.length - 1)) * w + ',' + (h - 2 - ((y - mn) / sp) * (h - 4))).join(' ');
+  return '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" style="width:100%;height:' + h + 'px;display:block"><polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>';
+}
+function synAdd(sym, name) { if (SYN.syms.indexOf(sym) < 0) { SYN.syms.push(sym); } SYN.names[sym] = name || sym; }
+function synSubscribe(sym) { try { SYN.ws.send(JSON.stringify({ticks: sym, subscribe: 1})); } catch (e) {} }
+function synConnect() {
+  SYN.started = true;
+  try { SYN.ws = new WebSocket(SYN_URL); } catch (e) { SYN.err = 'This browser could not open the live feed.'; return; }
+  const ws = SYN.ws;
+  ws.onopen = () => { SYN.ok = true; SYN.err = ''; try { ws.send(JSON.stringify({active_symbols: 'brief', req_id: 1})); } catch (e) {} };
+  ws.onmessage = (ev) => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.msg_type === 'active_symbols' && Array.isArray(m.active_symbols)) {
+      const pick = m.active_symbols.filter((a) => /^(R_|1HZ|BOOM|CRASH|JD|stpRNG|RDBULL|RDBEAR|DRIFT)/i.test(a.underlying_symbol || '') || /^(Volatility|Boom|Crash|Jump|Step|Drift|Bull|Bear)/i.test(a.underlying_symbol_name || ''));
+      pick.slice(0, 16).forEach((a) => { synAdd(a.underlying_symbol, a.underlying_symbol_name); if (a.pip_size != null) SYN.pip[a.underlying_symbol] = Math.max(0, Math.round(-Math.log10(a.pip_size))) || (a.pip_size >= 1 ? 0 : 2); });
+      if (!SYN.syms.length) SYN_FALLBACK.forEach((x) => synAdd(x[0], x[1]));
+      SYN.syms.forEach(synSubscribe);
+      if (!SYN.sel) SYN.sel = SYN.syms[0];
+    } else if (m.msg_type === 'tick' && m.tick) {
+      const t = m.tick, s = t.symbol, q = +t.quote; if (!s || isNaN(q)) return;
+      if (!SYN.names[s]) synAdd(s, s);
+      if (t.pip_size != null) SYN.pip[s] = t.pip_size;
+      if (SYN.first[s] == null) SYN.first[s] = q;
+      SYN.px[s] = q; (SYN.hist[s] = SYN.hist[s] || []).push(q); if (SYN.hist[s].length > 120) SYN.hist[s].shift();
+      synTick(s, q);
+    } else if (m.error) {
+      const bad = m.echo_req && m.echo_req.ticks;
+      if (bad) { SYN.syms = SYN.syms.filter((x) => x !== bad); if (SYN.sel === bad) SYN.sel = SYN.syms[0] || null; }
+      else SYN.err = 'Feed message: ' + (m.error.message || 'error');
+    }
+  };
+  ws.onclose = () => { SYN.ok = false; setTimeout(() => { if (SYN.started) synConnect(); }, 3000); };
+  ws.onerror = () => { SYN.err = 'Could not reach the Deriv price feed. Check your connection and try again.'; };
+}
+/* settle practice contracts: the entry price is the first tick after you buy, the result is the price N ticks later */
+function synTick(s, q) {
+  let changed = false;
+  SYNA.trades.forEach((t) => {
+    if (t.status !== 'open' || t.sym !== s) return;
+    if (t.entry == null) { t.entry = q; t.seen = 0; changed = true; return; }
+    t.seen++; changed = true;
+    if (t.seen >= t.n) {
+      t.exit = q; const win = t.side === 'rise' ? q > t.entry : q < t.entry;
+      t.status = win ? 'won' : 'lost'; t.pnl = win ? t.stake * (SYN_PAYOUT - 1) : -t.stake;
+      if (win) SYNA.cash += t.stake * SYN_PAYOUT;
+    }
+  });
+  if (changed) synSave();
+}
+function synBuy(side) {
+  const s = SYN.sel, st = parseFloat($('#synStake').value), n = parseInt($('#synTicks').value, 10) || 5;
+  if (!s || SYN.px[s] == null) { SYN.msg = 'Wait for a live price first.'; return; }
+  if (!(st >= 1)) { SYN.msg = 'Stake must be at least $1.'; return; }
+  if (st > SYNA.cash) { SYN.msg = 'Not enough fake balance. You have ' + usd(SYNA.cash) + '.'; return; }
+  SYNA.cash -= st;
+  SYNA.trades.unshift({id: Date.now(), sym: s, side: side, stake: st, n: n, entry: null, seen: 0, status: 'open', t: Date.now()});
+  SYNA.trades = SYNA.trades.slice(0, 300); synSave();
+  SYN.msg = 'Bought ' + side.toUpperCase() + ' on ' + (SYN.names[s] || s) + ', ' + usd(st) + ' for ' + n + ' ticks. Entry is the next tick.';
+}
+function paintSynForm() {
+  $('#synForm').innerHTML = '<div id="synPrice"></div>' +
+    '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal">' +
+    '<label class="dim">Duration</label><select id="synTicks" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"><option value="5">5 ticks</option><option value="10">10 ticks</option><option value="20">20 ticks</option></select>' +
+    '<div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="rise">Rise</button><button class="act" style="flex:1" data-syn="fall">Fall</button></div>' +
+    '<p class="dim" id="synMsg" style="margin:8px 0 0"></p>';
+}
+function paintSyn() {
+  if (!$('#synList')) return;
+  if (SYN.err && !SYN.ok) $('#synHead').innerHTML = '<p class="err">' + esc(SYN.err) + '</p>';
+  else $('#synHead').innerHTML = '<div class="dim">' + (SYN.ok ? dot('g') + 'Live from Deriv' : dot('a') + 'Connecting…') + ' · ' + SYN.syms.length + ' indices</div>';
+  $('#synList').innerHTML = SYN.syms.length ? SYN.syms.map((s) => {
+    const p = SYN.px[s], h = SYN.hist[s] || [], ch = p != null && SYN.first[s] ? (p / SYN.first[s] - 1) * 100 : 0, on = s === SYN.sel;
+    return '<div class="row" data-synsel="' + esc(s) + '" style="cursor:pointer;' + (on ? 'outline:1px solid var(--acc);border-radius:8px;padding:6px;' : '') + '"><span>' + esc(SYN.names[s] || s) + '<br><span class="dim">since you opened: <span class="' + cls(ch) + '">' + (ch >= 0 ? '+' : '') + ch.toFixed(3) + '%</span></span></span><span style="width:90px">' + spark(h.slice(-40), 90, 26, ch >= 0 ? '#34d399' : '#f87171') + '</span><span>' + synFmt(s, p) + '</span></div>';
+  }).join('') : '<p class="dim">Waiting for the live list…</p>';
+  const s = SYN.sel, h = (s && SYN.hist[s]) || [];
+  $('#synPrice').innerHTML = s ? '<div class="dim">' + esc(SYN.names[s] || s) + ' · last ' + h.length + ' ticks</div><div class="big">' + synFmt(s, SYN.px[s]) + '</div>' + spark(h.slice(-100), 300, 70, '#38bdf8') : '<p class="dim">Pick an index from the list above.</p>';
+  const m = $('#synMsg'); if (m) m.textContent = SYN.msg;
+  const tr = SYNA.trades, open = tr.filter((t) => t.status === 'open'), done = tr.filter((t) => t.status !== 'open');
+  const wins = done.filter((t) => t.status === 'won').length, net = done.reduce((a, t) => a + t.pnl, 0), be = 100 / SYN_PAYOUT;
+  $('#synTop').innerHTML = '<div class="dim">Fake balance</div><div class="big">' + usd(SYNA.cash) + '</div>' +
+    '<div class="dim">' + done.length + ' closed' + (done.length ? ' · ' + wins + ' won (' + Math.round(100 * wins / done.length) + '%) · net <span class="' + cls(net) + '">' + signed(net) + '</span>' : '') + ' · needs ' + be.toFixed(1) + '% wins to break even</div>';
+  $('#synOpen').innerHTML = open.length ? open.map((t) => '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + (t.entry == null ? 'waiting for entry tick' : 'entry ' + synFmt(t.sym, t.entry) + ' · tick ' + t.seen + ' of ' + t.n) + '</span></span><span>' + usd(t.stake) + '</span></div>').join('') : '<p class="dim">No open trades.</p>';
+  $('#synHist').innerHTML = done.length ? done.slice(0, 15).map((t) => '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + synFmt(t.sym, t.entry) + ' to ' + synFmt(t.sym, t.exit) + ' · ' + t.n + ' ticks</span></span><span class="' + cls(t.pnl) + '">' + signed(t.pnl) + '</span></div>').join('') : '<p class="dim">No finished trades yet.</p>';
+}
+$('#tab-synth').addEventListener('click', (ev) => {
+  const row = ev.target.closest('[data-synsel]'); if (row) { SYN.sel = row.dataset.synsel; SYN.msg = ''; paintSyn(); return; }
+  const b = ev.target.closest('button'); if (!b || !b.dataset.syn) return;
+  const a = b.dataset.syn;
+  if (a === 'rise' || a === 'fall') synBuy(a);
+  else if (a === 'reset') {
+    if (!SYN.armed) { SYN.armed = true; b.textContent = 'Tap again to reset to ' + usd(SYN_START); setTimeout(() => { SYN.armed = false; b.textContent = 'Reset fake balance'; }, 4000); return; }
+    SYNA = synFresh(); synSave(); SYN.msg = 'Fake balance reset.'; SYN.armed = false; b.textContent = 'Reset fake balance';
+  }
+  paintSyn();
+});
+
 /* ---------- tabs ---------- */
 function showTab(name) {
-  ['markets', 'practice', 'accounts', 'bot', 'learn'].forEach((t) => { $('#tab-' + t).hidden = t !== name; });
+  ['markets', 'practice', 'synth', 'accounts', 'bot', 'learn'].forEach((t) => { $('#tab-' + t).hidden = t !== name; });
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   try { localStorage.setItem('tab', name); } catch (e) {}
   if (name === 'practice') { simPull(); paintSim(); }
   if (name === 'accounts') { refreshBinance(); refreshDeriv(); }
+  if (name === 'synth') { if (!SYN.started) synConnect(); paintSyn(); }
 }
 $('.tabs').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b && b.dataset.tab) showTab(b.dataset.tab); });
 
@@ -849,6 +972,8 @@ paintLearn();
 paintSimForm();
 paintSim();
 paintAccountsForm();
+paintSynForm();
+setInterval(() => { if (!document.hidden && !$('#tab-synth').hidden) paintSyn(); }, 500);
 setInterval(() => { if (!document.hidden && !$('#tab-accounts').hidden) { refreshBinance(); refreshDeriv(); } }, 30000);
 setInterval(() => { if (!document.hidden && !$('#tab-practice').hidden) paintSim(); }, 500);
 setInterval(() => { if (!document.hidden && !$('#tab-practice').hidden) { simPull(); simRecord(); } }, 15000);
