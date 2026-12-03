@@ -106,6 +106,7 @@
 <div id="health"></div>
 <div id="jpy"></div>
 <div id="variants"></div>
+<div id="sessionbot"></div>
 <div id="app"><p class="dim">Loading…</p></div>
 </section>
 <section id="tab-learn" hidden>
@@ -152,6 +153,10 @@ function paintHealth() {
     if (due && !traded) { c = 'r'; t += '. No trade placed today yet, it should have by 19:05 UTC.'; }
     if (stale) { c = c === 'r' ? 'r' : 'a'; t += '. ' + stale + ' trade(s) still "open" after 2+ days, the settle step may have failed.'; }
     rows.push([c, 'USDJPY demo bot', t]);
+  }
+  if (SB.data && SB.data.updated) {
+    const h = hoursAgo(SB.data.updated), c = h <= 30 ? 'g' : h <= 54 ? 'a' : 'r';
+    rows.push([c, 'Session bot', 'last updated ' + ageTxt(h) + (c === 'g' ? '' : '. It should update several times a day. Check the Actions tab on GitHub.')]);
   }
   const V = window.VAR_ROWS;
   if (V) {
@@ -823,7 +828,10 @@ function synTick(s, q) {
 }
 /* Multipliers: profit or loss = stake x multiplier x price change, so a x10 move of 0.1% is +-1% of your stake. You can lose at most your stake (stop out). */
 const MULT_FEE = 0.0005;                       // about 0.05% of stake x multiplier, charged when you open (an estimate; Deriv's real commission varies)
-SYN.mode = 'rf';
+SYN.mode = 'rf'; SYN.multFor = null;
+// Multiplier choices per market group. Estimates from Deriv's public examples; check Deriv's own dropdown for the exact list.
+const MULT_CHOICES = {Crypto: [2, 5, 10, 20, 30], Synthetic: [50, 100, 150, 200, 300]};
+const multGroup = (s) => (SYN.group[s] === 'Crypto' ? 'Crypto' : 'Synthetic');
 const multPnl = (m, q) => m.stake * m.mult * ((q / m.entry) - 1) * (m.side === 'up' ? 1 : -1);
 function multClose(m, q, why) {
   const pnl = Math.max(-m.stake, multPnl(m, q));
@@ -831,7 +839,7 @@ function multClose(m, q, why) {
   SYNA.cash += Math.max(0, m.stake + pnl); synSave();
 }
 function multBuy(side) {
-  const s = SYN.sel, st = parseFloat($('#synStake').value), mult = parseInt($('#synMult').value, 10) || 2, q = SYN.px[s];
+  const s = SYN.sel, st = parseFloat($('#synStake').value), mult = parseInt($('#synMult').value, 10) || MULT_CHOICES[multGroup(s)][0], q = SYN.px[s];
   const sl = parseFloat($('#synSL').value), tp = parseFloat($('#synTP').value), fee = st * mult * MULT_FEE;
   if (!s || q == null) { SYN.msg = 'Wait for a live price first.'; return; }
   if (!(st >= 1)) { SYN.msg = 'Stake must be at least $1.'; return; }
@@ -915,7 +923,7 @@ function paintSynForm() {
     '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><span style="flex:1"></span><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button></div>' +
     '<div style="display:flex;gap:6px;margin:6px 0" id="synModes"><button class="mini" style="flex:1" data-syn="mode:rf">Rise / Fall</button><button class="mini" style="flex:1" data-syn="mode:mu">Multipliers</button></div>' +
     '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal">' +
-    '<div id="synMuBox" hidden><label class="dim">Multiplier</label><select id="synMult" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"><option value="2" selected>x2</option><option value="5">x5</option><option value="10">x10</option><option value="20">x20</option><option value="50">x50</option><option value="100">x100</option></select>' +
+    '<div id="synMuBox" hidden><label class="dim">Multiplier</label><select id="synMult" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"></select>' +
     '<label class="dim">Stop loss in dollars (optional)</label><input type="number" id="synSL" placeholder="e.g. 5" min="0" step="1" inputmode="decimal">' +
     '<label class="dim">Take profit in dollars (optional)</label><input type="number" id="synTP" placeholder="e.g. 10" min="0" step="1" inputmode="decimal">' +
     '<div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="up">Up</button><button class="act" style="flex:1" data-syn="down">Down</button></div>' +
@@ -935,9 +943,14 @@ function paintSyn() {
   const s = SYN.sel, h = (s && SYN.hist[s]) || [];
   $('#synPrice').innerHTML = s ? '<div class="dim">' + esc(SYN.names[s] || s) + '</div><div class="big">' + synFmt(s, SYN.px[s]) + '</div>' + synChart(s) : '<p class="dim">Pick an index from the list above.</p>';
   const m = $('#synMsg'); if (m) m.textContent = SYN.msg;
+  const sel = $('#synMult');
+  if (sel && SYN.sel && SYN.multFor !== multGroup(SYN.sel)) {          // refill the multiplier list when you switch between crypto and synthetic
+    const g = multGroup(SYN.sel), list = MULT_CHOICES[g]; SYN.multFor = g;
+    sel.innerHTML = list.map((x, i) => '<option value="' + x + '"' + (i === (g === 'Crypto' ? 0 : 1) ? ' selected' : '') + '>x' + x + '</option>').join('');
+  }
   const mb = $('#synMuBox'), rb = $('#synRfBox'); if (mb) { mb.hidden = SYN.mode !== 'mu'; rb.hidden = SYN.mode === 'mu'; }
   document.querySelectorAll('#synModes button').forEach((b) => { const on = b.dataset.syn === 'mode:' + SYN.mode; b.style.borderColor = on ? 'var(--acc)' : ''; b.style.color = on ? 'var(--acc)' : ''; });
-  const mn2 = $('#synMuNote'); if (mn2) { const st = parseFloat(($('#synStake') || {}).value) || 0, mu = parseInt(($('#synMult') || {}).value, 10) || 2; mn2.textContent = 'Exposure ' + usd(st * mu) + ' (stake x multiplier). A 1% price move changes your result by about ' + usd(st * mu * 0.01) + '. Fee about ' + usd(st * mu * MULT_FEE) + '. You can lose at most your stake. These indices move only a small fraction of a percent, so low multipliers give small results.'; }
+  const mn2 = $('#synMuNote'); if (mn2) { const st = parseFloat(($('#synStake') || {}).value) || 0, mu = parseInt(($('#synMult') || {}).value, 10) || 2, grp = SYN.sel ? multGroup(SYN.sel) : ''; mn2.textContent = 'Exposure ' + usd(st * mu) + ' (stake x multiplier). A 1% price move changes your result by about ' + usd(st * mu * 0.01) + '. Fee about ' + usd(st * mu * MULT_FEE) + '. You can lose at most your stake. ' + (grp === 'Crypto' ? 'Crypto moves more per minute than the synthetic indices, so even low multipliers matter.' : 'High multipliers (50x to 300x) are normal on Volatility indices, and they stop you out after a small move against you.') + ' The list of multipliers is an estimate, check Deriv for the exact ones.'; }
   document.querySelectorAll('#synCtl button').forEach((b) => { const k = b.dataset.syn; b.style.borderColor = (k === 'v:' + SYN.view || k === 'r:' + SYN.range) ? 'var(--acc)' : ''; b.style.color = (k === 'v:' + SYN.view || k === 'r:' + SYN.range) ? 'var(--acc)' : ''; });
   const tr = SYNA.trades, open = tr.filter((t) => t.status === 'open'), done = tr.filter((t) => t.status !== 'open');
   const mOpen = SYNA.mults.filter((x) => x.status === 'open'), mDone = SYNA.mults.filter((x) => x.status === 'closed');
@@ -951,6 +964,7 @@ function paintSyn() {
   const items = done.map((t) => ({ts: t.t, h: null, t: t})).concat(mDone.map((x) => ({ts: x.closed, x: x}))).sort((a, b) => b.ts - a.ts).slice(0, 15);
   $('#synHist').innerHTML = items.length ? items.map((it) => it.x ? '<div class="row"><span>' + esc(it.x.side.toUpperCase()) + ' x' + it.x.mult + ' ' + esc(SYN.names[it.x.sym] || it.x.sym) + '<br><span class="dim">' + synFmt(it.x.sym, it.x.entry) + ' to ' + synFmt(it.x.sym, it.x.exit) + ' · ' + esc(it.x.why) + ' · fee ' + usd(it.x.fee) + '</span></span><span class="' + cls(it.x.pnl - it.x.fee) + '">' + signed(it.x.pnl - it.x.fee) + '</span></div>' : (function (t) { return '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + synFmt(t.sym, t.entry) + ' to ' + synFmt(t.sym, t.exit) + ' · ' + t.n + ' ticks</span></span><span class="' + cls(t.pnl) + '">' + signed(t.pnl) + '</span></div>'; })(it.t)).join('') : '<p class="dim">No finished trades yet.</p>';
 }
+$('#sessionbot').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b && b.dataset.sbi) { SB.inst = b.dataset.sbi; paintSessions2(); } });
 $('#tab-synth').addEventListener('pointerdown', synCursor);
 $('#tab-synth').addEventListener('pointermove', (ev) => { if (ev.buttons || ev.pointerType === 'touch') synCursor(ev); });
 $('#tab-synth').addEventListener('click', (ev) => {
@@ -1065,6 +1079,43 @@ async function loadVariants() {
   paintHealth();
 }
 
+/* ---------- session-open multiplier bot (docs/data/session_log.json, paper only) ---------- */
+const SB = {data: null, inst: null};
+async function loadSessions() {
+  try { const res = await getData('session_log.json'); SB.data = res ? await res.json() : null; } catch (e) { SB.data = null; }
+  if (SB.data && !SB.inst) { const o = SB.data.observations || []; SB.inst = o.length ? o[0].inst : null; }
+  paintSessions2(); paintHealth();
+}
+function paintSessions2() {
+  const box = $('#sessionbot'), d = SB.data;
+  if (!d || !(d.sessions || []).length) {
+    box.innerHTML = '<h2>Session bot</h2><div class="card"><p class="dim">No session log yet. The "session-bot" workflow on GitHub fills it in. Run it once from the Actions tab (Run workflow) and it replays the last 7 days of session opens.</p></div>'; return;
+  }
+  const insts = [], seen = {}; (d.observations || []).forEach((o) => { if (!seen[o.inst]) { seen[o.inst] = 1; insts.push([o.inst, o.name]); } });
+  const order = ['Sydney', 'Tokyo', 'London', 'New York'], sel = SB.inst;
+  const chips = insts.map((x) => '<button class="mini" data-sbi="' + esc(x[0]) + '" style="margin:0 6px 6px 0;' + (x[0] === sel ? 'border-color:var(--acc);color:var(--acc)' : '') + '">' + esc(x[1].replace(' (control)', '')) + '</button>').join('');
+  const cards = order.map((sess) => {
+    const o = (d.observations || []).find((x) => x.inst === sel && x.session === sess); if (!o) return '';
+    const rows = (d.summary || []).filter((r) => r.inst === sel && r.session === sess), mults = Array.from(new Set(rows.map((r) => r.mult))).sort((a, b) => a - b);
+    const cell = (r) => r ? '<span class="' + cls(r.net) + '">' + signed(r.net) + '</span> <span class="dim">' + Math.round(r.win_rate) + '% won' + (r.stop_rate ? ', ' + Math.round(r.stop_rate) + '% stopped' : '') + '</span>' : '<span class="dim">-</span>';
+    return '<div class="evid"><b>' + esc(sess) + ' open</b> <span class="dim">· ' + o.n + ' sessions</span>' +
+      '<div class="dim">First 5 minutes went up ' + o.up_first_pct + '% of the time. ' + (o.follow_rate != null ? 'Price kept going the same way afterwards ' + o.follow_rate + '% of the time. ' : '') + 'Average range ' + o.avg_range_pct + '%.</div>' +
+      '<div class="row dim"><span>Multiplier</span><span>Momentum · Fade</span></div>' +
+      mults.map((m) => '<div class="row"><span>x' + m + '</span><span style="text-align:right">' + cell(rows.find((r) => r.mult === m && r.strat === 'momentum')) + '<br>' + cell(rows.find((r) => r.mult === m && r.strat === 'fade')) + '</span></div>').join('') + '</div>';
+  }).join('');
+  const notes = (d.notes || []).filter((n) => { const nm = (insts.find((x) => x[0] === sel) || [])[1]; return nm && n.indexOf(nm) >= 0; }).slice(0, 4);
+  const recent = (d.sessions || []).slice(-8).reverse().map((s) => {
+    const best = (s.trades || []).slice().sort((a, b) => b.net - a.net)[0];
+    return '<div class="row"><span>' + esc(s.session) + ' · ' + esc(s.name.replace(' (control)', '')) + '<br><span class="dim">' + esc(s.date) + ' · first 5 min ' + (s.moves['5'] >= 0 ? '+' : '') + s.moves['5'] + '% · ' + (s.follow == null ? 'flat, no trade' : s.follow ? 'kept going' : 'reversed') + '</span></span><span>' + (best ? '<span class="' + cls(best.net) + '">' + signed(best.net) + '</span><br><span class="dim">best: ' + esc(best.strat) + ' x' + best.mult + '</span>' : '<span class="dim">-</span>') + '</span></div>';
+  }).join('');
+  box.innerHTML = '<h2>Session bot <span class="dim">· paper, replayed on Deriv prices</span></h2><div class="card">' +
+    '<div class="dim">At each session open (Sydney 22:00, Tokyo 00:00, London 08:00, New York 13:00 UTC) the bot watches the first 5 minutes, then trades with the move (momentum) and against it (fade) for 60 minutes, at several multipliers. $' + (d.settings ? d.settings.stake : 10) + ' stake each. ' + d.sessions.length + ' sessions logged.</div>' +
+    '<div style="margin-top:8px">' + chips + '</div>' +
+    (notes.length ? '<div class="evid dim">' + notes.map((n) => '<p style="margin:4px 0">' + esc(n) + '</p>').join('') + '</div>' : '') + cards +
+    '<div class="evid"><b>Latest sessions</b>' + recent + '</div>' +
+    '<div class="warn">Paper only. The Volatility 100 row is a control: it is random by design, so if a rule seems to work there, the result is luck. Treat anything under about 30 sessions per row as noise.' + ((d.unavailable || []).length ? ' Not offered by the feed: ' + esc(d.unavailable.join(', ')) + '.' : '') + '</div></div>';
+}
+
 async function load() {
   try {
     const res = await getData('report.json');
@@ -1078,7 +1129,7 @@ async function load() {
     $('#app').innerHTML = '<div class="card"><p>No report yet.</p><p class="dim">The first one appears after the bot runs for the first time (GitHub: Actions tab, run "nightly-bot" manually to start now).</p></div>';
   }
 }
-$('#refresh').onclick = () => { load(); loadJpy(); loadVariants(); pull(); };
+$('#refresh').onclick = () => { load(); loadJpy(); loadVariants(); loadSessions(); pull(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); pull(); } });
 paintLive();
 paintChart();
@@ -1095,6 +1146,7 @@ try { const t = localStorage.getItem('tab'); if (t) showTab(t); } catch (e) {}
 load();
 loadJpy();
 loadVariants();
+loadSessions();
 pull();
 pullChart();
 pullSentiment();
