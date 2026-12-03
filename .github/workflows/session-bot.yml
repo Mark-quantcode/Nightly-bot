@@ -1,0 +1,53 @@
+name: session-bot
+
+# PAPER ONLY: fake money, no account and no token. It replays finished session opens on Deriv's public price history.
+on:
+  schedule:
+    - cron: "20 23 * * *"   # after the Sydney open (22:00 UTC)
+    - cron: "20 1 * * *"    # after the Tokyo open (00:00 UTC)
+    - cron: "20 9 * * *"    # after the London open (08:00 UTC)
+    - cron: "20 14 * * *"   # after the New York open (13:00 UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: session-bot
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install websocket-client
+      - name: Replay finished sessions
+        run: python bot/session_bot.py
+      - name: Save results back to the repo
+        if: always()
+        run: |
+          git config user.name "nightly-bot"
+          git config user.email "nightly-bot@users.noreply.github.com"
+          git add docs/data
+          if git diff --staged --quiet; then
+            echo "nothing to save"
+          else
+            git commit -m "session bot $(date -u +'%Y-%m-%d %H:%M') UTC"
+            git pull --rebase
+            git push
+          fi
+      - name: Alert me if something broke
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          t="Alert: session-bot failed"
+          if [ -z "$(gh issue list --state open --search "$t in:title" --json number -q '.[0].number')" ]; then
+            gh issue create --title "$t" --body "A run failed. Open the run to see why: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          fi
