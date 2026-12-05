@@ -146,7 +146,7 @@ function paintHealth() {
   if (J) {
     const now = new Date(), day = now.getUTCDay(), hr = now.getUTCHours() + now.getUTCMinutes() / 60;
     const today = now.toISOString().slice(0, 10), last = J.length ? J[J.length - 1][0] : null;
-    const due = day >= 1 && day <= 5 && hr >= 19.2;     // a weekday trade should exist after 19:12 UTC
+    const due = day >= 1 && day <= 4 && hr >= 19.2;     // a weekday trade should exist after 19:12 UTC
     const traded = J.some((r) => r[0] === today);
     const stale = J.filter((r) => r[4] === 'open' && r[0] < today && (new Date(today) - new Date(r[0])) / 86400000 >= 2).length;
     let c = 'g', t = last ? 'last trade ' + last : 'no trades yet';
@@ -919,8 +919,8 @@ function synCursor(ev) {
   clearTimeout(SYN.curTimer); SYN.curTimer = setTimeout(() => { SYN.cur = null; paintSyn(); }, 3000); paintSyn();
 }
 function paintSynForm() {
-  $('#synForm').innerHTML = '<div id="synPrice"></div>' +
-    '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><span style="flex:1"></span><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button></div>' +
+  $('#synForm').innerHTML = '<div id="synPrice"></div><div id="synGameBox" hidden><canvas id="synGame" width="660" height="400" style="width:100%;height:auto;border-radius:12px;display:block"></canvas></div>' +
+    '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><button class="mini" data-syn="v:game">Game</button><button class="mini" data-syn="veh" id="synVeh">Plane</button><span style="flex:1"></span><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button></div>' +
     '<div style="display:flex;gap:6px;margin:6px 0" id="synModes"><button class="mini" style="flex:1" data-syn="mode:rf">Rise / Fall</button><button class="mini" style="flex:1" data-syn="mode:mu">Multipliers</button></div>' +
     '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal">' +
     '<div id="synMuBox" hidden><label class="dim">Multiplier</label><select id="synMult" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"></select>' +
@@ -941,8 +941,10 @@ function paintSyn() {
     return '<div class="row" data-synsel="' + esc(s) + '" style="cursor:pointer;' + (on ? 'outline:1px solid var(--acc);border-radius:8px;padding:6px;' : '') + '"><span>' + esc(SYN.names[s] || s) + (SYN.group[s] === 'Crypto' ? ' <span class="tag">crypto</span>' : '') + '<br><span class="dim">since you opened: <span class="' + cls(ch) + '">' + (ch >= 0 ? '+' : '') + ch.toFixed(3) + '%</span></span></span><span style="width:90px">' + spark(h.slice(-40), 90, 26, ch >= 0 ? '#34d399' : '#f87171') + '</span><span>' + synFmt(s, p) + '</span></div>';
   }).join('') : '<p class="dim">Waiting for the live list…</p>';
   const s = SYN.sel, h = (s && SYN.hist[s]) || [];
-  $('#synPrice').innerHTML = s ? '<div class="dim">' + esc(SYN.names[s] || s) + '</div><div class="big">' + synFmt(s, SYN.px[s]) + '</div>' + synChart(s) : '<p class="dim">Pick an index from the list above.</p>';
+  $('#synPrice').innerHTML = s ? '<div class="dim">' + esc(SYN.names[s] || s) + '</div><div class="big">' + synFmt(s, SYN.px[s]) + '</div>' + (SYN.view === 'game' ? '' : synChart(s)) : '<p class="dim">Pick an index from the list above.</p>';
   const m = $('#synMsg'); if (m) m.textContent = SYN.msg;
+  const gb = $('#synGameBox'); if (gb) { gb.hidden = SYN.view !== 'game'; if (SYN.view === 'game') gameStart(); }
+  const vb = $('#synVeh'); if (vb) { vb.textContent = SYN.vehicle === 'car' ? 'Car' : 'Plane'; vb.style.display = SYN.view === 'game' ? '' : 'none'; }
   const sel = $('#synMult');
   if (sel && SYN.sel && SYN.multFor !== multGroup(SYN.sel)) {          // refill the multiplier list when you switch between crypto and synthetic
     const g = multGroup(SYN.sel), list = MULT_CHOICES[g]; SYN.multFor = g;
@@ -965,6 +967,98 @@ function paintSyn() {
   $('#synHist').innerHTML = items.length ? items.map((it) => it.x ? '<div class="row"><span>' + esc(it.x.side.toUpperCase()) + ' x' + it.x.mult + ' ' + esc(SYN.names[it.x.sym] || it.x.sym) + '<br><span class="dim">' + synFmt(it.x.sym, it.x.entry) + ' to ' + synFmt(it.x.sym, it.x.exit) + ' · ' + esc(it.x.why) + ' · fee ' + usd(it.x.fee) + '</span></span><span class="' + cls(it.x.pnl - it.x.fee) + '">' + signed(it.x.pnl - it.x.fee) + '</span></div>' : (function (t) { return '<div class="row"><span>' + esc(t.side.toUpperCase()) + ' ' + esc(SYN.names[t.sym] || t.sym) + '<br><span class="dim">' + synFmt(t.sym, t.entry) + ' to ' + synFmt(t.sym, t.exit) + ' · ' + t.n + ' ticks</span></span><span class="' + cls(t.pnl) + '">' + signed(t.pnl) + '</span></div>'; })(it.t)).join('') : '<p class="dim">No finished trades yet.</p>';
 }
 $('#sessionbot').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b && b.dataset.sbi) { SB.inst = b.dataset.sbi; paintSessions2(); } });
+/* ---------- game view: the market as a plane or a car. Height = price, speed = RSI, flat market = refuelling ---------- */
+SYN.vehicle = 'plane'; SYN.fuel = 20; SYN.gameRun = false; SYN.gl = 0; SYN.gt = 0; SYN.boost = 0; SYN.wasFlat = false; SYN.dispY = null;
+function synRsi(v, n) {
+  n = n || 14; if (v.length < n + 1) return 50;
+  let g = 0, l = 0; for (let i = v.length - n; i < v.length; i++) { const d = v[i] - v[i - 1]; if (d > 0) g += d; else l -= d; }
+  return g + l === 0 ? 50 : (100 * g) / (g + l);
+}
+function gameInfo(v) {
+  const n = v.length; let at = 0; for (let i = 1; i < n; i++) at += Math.abs(v[i] - v[i - 1]); at = at / Math.max(1, n - 1) || 1e-9;
+  const net = v[n - 1] - v[Math.max(0, n - 9)], th = at * 2, rsi = synRsi(v);
+  const dir = net > th ? 'up' : net < -th ? 'down' : 'flat';
+  let msg = dir === 'flat' ? 'Getting fuel…' : dir === 'up' ? 'Climbing' : 'Descending';
+  if (rsi >= 70) msg = dir === 'down' ? 'Turbo, but sinking' : 'TURBO! Overbought';
+  else if (rsi <= 30) msg = dir === 'up' ? 'Engine restarting' : 'Engine stalling. Oversold';
+  return {dir: dir, rsi: rsi, msg: msg, at: at};
+}
+function drawPlane(c, x, y, ang, spin, boost, speed) {
+  c.save(); c.translate(x, y); c.rotate(ang);
+  if (boost > 0.05 || speed > 0.6) {                                              // flame
+    const L = 14 + 40 * Math.max(boost, speed - 0.4) + Math.random() * 6;
+    const g = c.createLinearGradient(-22, 0, -22 - L, 0); g.addColorStop(0, '#fff7ae'); g.addColorStop(0.4, '#ffb020'); g.addColorStop(1, 'rgba(255,80,0,0)');
+    c.fillStyle = g; c.beginPath(); c.moveTo(-22, -5); c.lineTo(-22 - L, 0); c.lineTo(-22, 5); c.fill();
+  }
+  c.fillStyle = '#e8eef5'; c.beginPath(); c.ellipse(0, 0, 26, 8, 0, 0, 7); c.fill();                  // body
+  c.fillStyle = '#38bdf8'; c.beginPath(); c.ellipse(7, -3, 8, 4.5, 0, 0, 7); c.fill();                // window
+  c.fillStyle = '#f87171'; c.beginPath(); c.moveTo(-20, -2); c.lineTo(-30, -16); c.lineTo(-14, -2); c.fill();   // tail
+  c.fillStyle = '#94a3b8'; c.beginPath(); c.moveTo(-4, 2); c.lineTo(-16, 20); c.lineTo(8, 4); c.fill();         // wing
+  c.save(); c.translate(27, 0); c.scale(0.35 + 0.65 * Math.abs(Math.cos(spin)), 1); c.fillStyle = '#cbd5e1'; c.fillRect(-1.5, -13, 3, 26); c.restore();   // propeller
+  c.restore();
+}
+function drawCar(c, x, y, ang, spin, boost, speed) {
+  c.save(); c.translate(x, y); c.rotate(ang);
+  if (boost > 0.05 || speed > 0.6) {
+    const L = 10 + 34 * Math.max(boost, speed - 0.4) + Math.random() * 5;
+    const g = c.createLinearGradient(-26, 0, -26 - L, 0); g.addColorStop(0, '#fff7ae'); g.addColorStop(0.4, '#ffb020'); g.addColorStop(1, 'rgba(255,80,0,0)');
+    c.fillStyle = g; c.beginPath(); c.moveTo(-26, -12); c.lineTo(-26 - L, -8); c.lineTo(-26, -4); c.fill();
+  }
+  c.fillStyle = '#f87171'; c.beginPath(); c.roundRect ? c.roundRect(-26, -20, 52, 14, 5) : c.rect(-26, -20, 52, 14); c.fill();
+  c.fillStyle = '#ef4444'; c.beginPath(); c.moveTo(-14, -20); c.lineTo(-8, -31); c.lineTo(10, -31); c.lineTo(18, -20); c.fill();
+  c.fillStyle = '#bae6fd'; c.beginPath(); c.moveTo(-9, -21); c.lineTo(-5, -29); c.lineTo(8, -29); c.lineTo(13, -21); c.fill();
+  [-15, 15].forEach((wx) => { c.save(); c.translate(wx, -5); c.fillStyle = '#111827'; c.beginPath(); c.arc(0, 0, 8, 0, 7); c.fill(); c.rotate(spin * 2); c.strokeStyle = '#9ca3af'; c.lineWidth = 2; c.beginPath(); c.moveTo(-6, 0); c.lineTo(6, 0); c.moveTo(0, -6); c.lineTo(0, 6); c.stroke(); c.restore(); });
+  c.restore();
+}
+function gameDraw(c, W, H, o) {
+  const v = o.vals, n = v.length, info = o.info, speed = info.rsi / 100;
+  const sky = c.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0b1d3a'); sky.addColorStop(1, '#1f4e79'); c.fillStyle = sky; c.fillRect(0, 0, W, H);
+  c.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 0; i < 28; i++) { const sx = (((i * 97) % W) - o.cloud * 0.15 + W * 4) % W, sy = (i * 53) % (H * 0.5); c.fillRect(sx, sy, 2, 2); }   // stars
+  c.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 6; i++) { const cx = (((i * 211) % (W + 160)) - o.cloud * (0.6 + (i % 3) * 0.4) + (W + 160) * 10) % (W + 160) - 80, cy = 60 + ((i * 67) % 120); c.beginPath(); c.ellipse(cx, cy, 46, 12, 0, 0, 7); c.ellipse(cx + 24, cy - 6, 30, 11, 0, 0, 7); c.fill(); }   // clouds
+  let mn = Math.min(...v), mx = Math.max(...v); (o.marks || []).forEach((m) => { mn = Math.min(mn, m.p); mx = Math.max(mx, m.p); });
+  const pad = (mx - mn || Math.abs(mx) * 0.0005 || 1) * 0.1; mn -= pad; mx += pad;
+  const top = 110, bot = H - 70, xh = W * 0.72, X = (i) => (i / Math.max(1, n - 1)) * xh, Y = (q) => top + (1 - (q - mn) / (mx - mn)) * (bot - top);
+  c.beginPath(); c.moveTo(0, H); v.forEach((q, i) => c.lineTo(X(i), Y(q))); c.lineTo(xh, H); c.closePath();                                // terrain = price history
+  const gr = c.createLinearGradient(0, top, 0, H); gr.addColorStop(0, '#2d6a4f'); gr.addColorStop(1, '#0b2b1f'); c.fillStyle = gr; c.fill();
+  c.beginPath(); v.forEach((q, i) => (i ? c.lineTo(X(i), Y(q)) : c.moveTo(X(i), Y(q)))); c.strokeStyle = '#86efac'; c.lineWidth = 3; c.stroke();
+  (o.marks || []).forEach((m) => { const y = Y(m.p); c.setLineDash([8, 6]); c.strokeStyle = '#fbbf24'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.fillStyle = '#fbbf24'; c.font = '600 18px sans-serif'; c.fillText('🏁 ' + m.label, 8, y - 6); });
+  const target = Y(v[n - 1]); o.state.dispY = o.state.dispY == null ? target : o.state.dispY + (target - o.state.dispY) * 0.18;
+  const k = Math.max(3, n - 5), ang = Math.max(-0.6, Math.min(0.6, Math.atan2(Y(v[n - 1]) - Y(v[k]), X(n - 1) - X(k)) * 1.4));
+  const hover = info.dir === 'flat' ? Math.sin(o.t / 400) * 3 : 0;
+  if (o.vehicle === 'car') drawCar(c, xh, o.state.dispY, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0 : speed);
+  else drawPlane(c, xh, o.state.dispY - 26 + hover, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0.2 : speed);
+  // HUD
+  c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(0, 0, W, 78);
+  c.fillStyle = '#e6edf3'; c.font = '600 22px sans-serif'; c.fillText(o.name, 14, 30); c.font = '700 30px sans-serif'; c.fillText(o.priceTxt, 14, 66);
+  const col = info.dir === 'up' ? '#34d399' : info.dir === 'down' ? '#f87171' : '#fbbf24';
+  c.textAlign = 'right'; c.fillStyle = col; c.font = '700 22px sans-serif'; c.fillText((info.dir === 'up' ? '▲ ' : info.dir === 'down' ? '▼ ' : '● ') + info.msg, W - 14, 32); c.textAlign = 'left';
+  // fuel gauge
+  c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(14, H - 50, 190, 36); c.fillStyle = '#e6edf3'; c.font = '600 14px sans-serif'; c.fillText('FUEL (calm market fills it)', 22, H - 34);
+  c.fillStyle = '#334155'; c.fillRect(22, H - 26, 174, 8); c.fillStyle = o.state.fuel > 60 ? '#34d399' : '#fbbf24'; c.fillRect(22, H - 26, 1.74 * o.state.fuel, 8);
+  // speedometer = RSI
+  const cx = W - 70, cy = H - 18, r = 54; c.lineWidth = 9; [[0, 0.3, '#f87171'], [0.3, 0.7, '#fbbf24'], [0.7, 1, '#34d399']].forEach((s) => { c.beginPath(); c.strokeStyle = s[2]; c.arc(cx, cy, r, Math.PI * (1 + s[0]), Math.PI * (1 + s[1])); c.stroke(); });
+  const a = Math.PI * (1 + speed); c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6)); c.stroke();
+  c.fillStyle = '#e6edf3'; c.textAlign = 'center'; c.font = '700 20px sans-serif'; c.fillText(Math.round(info.rsi), cx, cy - 18); c.font = '600 12px sans-serif'; c.fillText('SPEED = RSI', cx, cy + 12); c.textAlign = 'left';
+}
+function gameLoop(ts) {
+  const cv = $('#synGame'), box = $('#synGameBox');
+  if (!cv || SYN.view !== 'game' || $('#tab-synth').hidden || document.hidden || !SYN.sel) { SYN.gameRun = false; return; }
+  const v = (SYN.hist[SYN.sel] || []).slice(-SYN.range);
+  if (v.length >= 4) {
+    const dt = Math.min(0.1, (ts - (SYN.gl || ts)) / 1000); SYN.gl = ts;
+    const info = gameInfo(v);
+    if (info.dir === 'flat') { SYN.fuel = Math.min(100, SYN.fuel + 14 * dt); SYN.wasFlat = true; }
+    else { if (SYN.wasFlat) { SYN.boost = SYN.fuel / 100; SYN.wasFlat = false; } SYN.fuel = Math.max(0, SYN.fuel - 5 * dt); }
+    SYN.boost = Math.max(0, SYN.boost - 0.25 * dt);
+    SYN.cloud += (60 + info.rsi * 3.2) * dt * (info.dir === 'flat' ? 0.15 : 1); SYN.spin = (SYN.spin || 0) + (4 + info.rsi / 100 * 40) * dt * (info.dir === 'flat' ? 0.3 : 1);
+    const marks = SYNA.trades.filter((t) => t.status === 'open' && t.sym === SYN.sel && t.entry != null).map((t) => ({p: t.entry, label: t.side.toUpperCase() + ' entry'}))
+      .concat(SYNA.mults.filter((m) => m.status === 'open' && m.sym === SYN.sel).map((m) => ({p: m.entry, label: m.side.toUpperCase() + ' x' + m.mult})));
+    gameDraw(cv.getContext('2d'), cv.width, cv.height, {vals: v, info: info, name: SYN.names[SYN.sel] || SYN.sel, priceTxt: synFmt(SYN.sel, SYN.px[SYN.sel]), marks: marks, cloud: SYN.cloud, spin: SYN.spin, t: ts, vehicle: SYN.vehicle, state: SYN});
+  }
+  requestAnimationFrame(gameLoop);
+}
+function gameStart() { if (!SYN.gameRun) { SYN.gameRun = true; SYN.gl = 0; requestAnimationFrame(gameLoop); } }
+
 $('#tab-synth').addEventListener('pointerdown', synCursor);
 $('#tab-synth').addEventListener('pointermove', (ev) => { if (ev.buttons || ev.pointerType === 'touch') synCursor(ev); });
 $('#tab-synth').addEventListener('click', (ev) => {
@@ -975,6 +1069,7 @@ $('#tab-synth').addEventListener('click', (ev) => {
   else if (a === 'up' || a === 'down') multBuy(a);
   else if (a.indexOf('mode:') === 0) { SYN.mode = a.slice(5); SYN.msg = ''; }
   else if (a.indexOf('close:') === 0) { const m = SYNA.mults.find((x) => String(x.id) === a.slice(6)); if (m && m.status === 'open' && SYN.px[m.sym] != null) { multClose(m, SYN.px[m.sym], 'closed by you'); SYN.msg = 'Closed at ' + synFmt(m.sym, SYN.px[m.sym]) + ', result ' + signed(m.pnl - m.fee) + ' after the fee.'; } }
+  else if (a === 'veh') SYN.vehicle = SYN.vehicle === 'car' ? 'plane' : 'car';
   else if (a.indexOf('v:') === 0) SYN.view = a.slice(2);
   else if (a.indexOf('r:') === 0) SYN.range = +a.slice(2);
   else if (a === 'reset') {
