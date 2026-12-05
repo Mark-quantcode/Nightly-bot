@@ -756,7 +756,7 @@ $('#tab-accounts').addEventListener('click', async (ev) => {
 const SYN_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const SYN_PAYOUT = 1.9, SYN_START = 1000;      // a win returns stake x 1.9 (about; the real payout varies), a loss loses the stake
 const SYN_FALLBACK = [['R_10', 'Volatility 10 Index'], ['R_25', 'Volatility 25 Index'], ['R_50', 'Volatility 50 Index'], ['R_75', 'Volatility 75 Index'], ['R_100', 'Volatility 100 Index'], ['1HZ10V', 'Volatility 10 (1s) Index'], ['1HZ25V', 'Volatility 25 (1s) Index'], ['1HZ50V', 'Volatility 50 (1s) Index'], ['1HZ75V', 'Volatility 75 (1s) Index'], ['1HZ100V', 'Volatility 100 (1s) Index']];
-const SYN = {group: {}, ws: null, ok: false, started: false, syms: [], names: {}, pip: {}, px: {}, first: {}, hist: {}, sel: null, msg: '', err: '', armed: false};
+const SYN = {cf: {}, durKey: null, group: {}, ws: null, ok: false, started: false, syms: [], names: {}, pip: {}, px: {}, first: {}, hist: {}, sel: null, msg: '', err: '', armed: false};
 function synFresh() { return {cash: SYN_START, trades: [], mults: []}; }
 function synLoad() { try { const j = JSON.parse(localStorage.getItem('synth_v1') || 'null'); if (j && typeof j.cash === 'number' && Array.isArray(j.trades)) { if (!Array.isArray(j.mults)) j.mults = []; return j; } } catch (e) {} return synFresh(); }
 let SYNA = synLoad();
@@ -767,6 +767,37 @@ function spark(v, w, h, color) {
   const mn = Math.min(...v), mx = Math.max(...v), sp = mx - mn || 1;
   const pts = v.map((y, i) => (i / (v.length - 1)) * w + ',' + (h - 2 - ((y - mn) / sp) * (h - 4))).join(' ');
   return '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" style="width:100%;height:' + h + 'px;display:block"><polyline points="' + pts + '" fill="none" stroke="' + color + '" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>';
+}
+/* what Deriv actually allows for each market (contracts_for): Rise/Fall duration limits and the real multiplier list */
+function parseDur(x) { const m = /^(\d+)\s*([tsmhd])$/i.exec(String(x || '')); return m ? {n: +m[1], u: m[2].toLowerCase()} : null; }
+function synCf(m) {
+  const sym = m.echo_req && m.echo_req.contracts_for, av = (m.contracts_for && m.contracts_for.available) || [], out = {rf: null, mult: null};
+  av.forEach((it) => {
+    const ct = String(it.contract_type || '').toUpperCase();
+    if ((ct === 'CALL' || ct === 'PUT') && !out.rf && (!it.barrier_category || /atm/i.test(it.barrier_category) && !/non/i.test(it.barrier_category))) {
+      const lo = parseDur(it.min_contract_duration), hi = parseDur(it.max_contract_duration); if (lo && hi) out.rf = {lo: lo, hi: hi};
+    }
+    if ((ct === 'MULTUP' || ct === 'MULTDOWN') && !out.mult && Array.isArray(it.multiplier_range) && it.multiplier_range.length) out.mult = it.multiplier_range.map(Number).filter((x) => x > 0);
+  });
+  if (!out.rf && !out.mult) out.none = true;
+  if (sym) SYN.cf[sym] = out;
+}
+const synPayKey = (sym, ct, st, n) => sym + '|' + ct + '|' + st + '|' + n;
+function synAskPay() {                                           // ask Deriv for the real payout of this exact trade (Rise and Fall)
+  const s = SYN.sel; if (!s || !SYN.ws || SYN.ws.readyState !== 1) return;
+  const cf = SYN.cf[s] || {}; if (cf.rf && cf.rf.lo.u !== 't') return;
+  const st = parseFloat(($('#synStake') || {}).value), n = parseInt(($('#synTicks') || {}).value, 10) || 5; if (!(st >= 1)) return;
+  ['CALL', 'PUT'].forEach((ct, i) => {
+    const k = synPayKey(s, ct, st, n), e = SYN.pay[k], age = e ? Date.now() - e.at : 1e9;
+    if (e && ((e.pending && age < 5000) || (e.none && age < 60000) || (e.payout && age < 20000))) return;
+    SYN.pay[k] = {pending: true, at: Date.now()};
+    try { SYN.ws.send(JSON.stringify({proposal: 1, amount: st, basis: 'stake', contract_type: ct, currency: 'USD', duration: n, duration_unit: 't', underlying_symbol: s, req_id: 101 + i, passthrough: {k: k}})); } catch (x) { SYN.pay[k] = {none: true, at: Date.now()}; }
+  });
+}
+function synAskCf(sym) {
+  if (!sym || SYN.cf[sym] || !SYN.ws || SYN.ws.readyState !== 1) return;
+  SYN.cf[sym] = {pending: true};
+  try { SYN.ws.send(JSON.stringify({contracts_for: sym, req_id: 7})); } catch (e) { SYN.cf[sym] = {none: true}; }
 }
 function synAdd(sym, name) { if (SYN.syms.indexOf(sym) < 0) { SYN.syms.push(sym); } SYN.names[sym] = name || sym; }
 function synSubscribe(sym) { try { SYN.ws.send(JSON.stringify({ticks: sym, subscribe: 1})); } catch (e) {} }
@@ -794,7 +825,17 @@ function synConnect() {
       if (t.pip_size != null) SYN.pip[s] = t.pip_size;
       if (SYN.first[s] == null) SYN.first[s] = q;
       SYN.px[s] = q; (SYN.hist[s] = SYN.hist[s] || []).push(q); if (SYN.hist[s].length > 120) SYN.hist[s].shift();
+      SYN.fl = SYN.fl || {}; SYN.fl[s] = (SYN.fl[s] || 0) + 1;
       synTick(s, q);
+    } else if (m.msg_type === 'proposal' && m.proposal && m.echo_req && m.echo_req.passthrough) {
+      const k = m.echo_req.passthrough.k, po = +m.proposal.payout, ask = +m.proposal.ask_price || +m.echo_req.amount;
+      SYN.pay[k] = po > 0 && po / ask > 1.1 && po / ask < 3 ? {payout: po, ask: ask, at: Date.now()} : {none: true, at: Date.now()};
+    } else if (m.error && m.echo_req && m.echo_req.proposal) {
+      const k = m.echo_req.passthrough && m.echo_req.passthrough.k; if (k) SYN.pay[k] = {none: true, at: Date.now()};
+    } else if (m.msg_type === 'contracts_for') {
+      synCf(m);
+    } else if (m.error && m.echo_req && m.echo_req.contracts_for) {
+      SYN.cf[m.echo_req.contracts_for] = {none: true};                      // the feed would not tell us: keep the defaults
     } else if (m.error) {
       const bad = m.echo_req && m.echo_req.ticks;
       if (bad) { SYN.syms = SYN.syms.filter((x) => x !== bad); if (SYN.sel === bad) SYN.sel = SYN.syms[0] || null; }
@@ -820,8 +861,9 @@ function synTick(s, q) {
     t.seen++; changed = true;
     if (t.seen >= t.n) {
       t.exit = q; const win = t.side === 'rise' ? q > t.entry : q < t.entry;
-      t.status = win ? 'won' : 'lost'; t.pnl = win ? t.stake * (SYN_PAYOUT - 1) : -t.stake;
-      if (win) SYNA.cash += t.stake * SYN_PAYOUT;
+      t.status = win ? 'won' : 'lost'; const pm = t.pm || SYN_PAYOUT; t.pnl = win ? t.stake * (pm - 1) : -t.stake;
+      if (win) SYNA.cash += t.stake * pm;
+      synEvent(win ? 'win' : 'lose', win ? 'LANDED! +$' + t.pnl.toFixed(2) : 'Missed -$' + t.stake.toFixed(2));
     }
   });
   if (changed) synSave();
@@ -837,6 +879,9 @@ function multClose(m, q, why) {
   const pnl = Math.max(-m.stake, multPnl(m, q));
   m.status = 'closed'; m.exit = q; m.pnl = pnl; m.why = why; m.closed = Date.now();
   SYNA.cash += Math.max(0, m.stake + pnl); synSave();
+  if (why === 'stopped out' || why === 'stop loss') synEvent('crash', 'CRASH! ' + (why === 'stopped out' ? 'Stopped out' : 'Stop loss hit'));
+  else if (pnl > 0) synEvent('win', 'LANDED! ' + (why === 'take profit' ? 'Take profit ' : '') + '+$' + pnl.toFixed(2));
+  else synEvent('lose', 'Closed ' + (pnl < 0 ? '-$' + Math.abs(pnl).toFixed(2) : '$0.00'));
 }
 function multBuy(side) {
   const s = SYN.sel, st = parseFloat($('#synStake').value), mult = parseInt($('#synMult').value, 10) || MULT_CHOICES[multGroup(s)][0], q = SYN.px[s];
@@ -855,7 +900,8 @@ function synBuy(side) {
   if (!(st >= 1)) { SYN.msg = 'Stake must be at least $1.'; return; }
   if (st > SYNA.cash) { SYN.msg = 'Not enough fake balance. You have ' + usd(SYNA.cash) + '.'; return; }
   SYNA.cash -= st;
-  SYNA.trades.unshift({id: Date.now(), sym: s, side: side, stake: st, n: n, entry: null, seen: 0, status: 'open', t: Date.now()});
+  const pe = SYN.pay[synPayKey(s, side === 'rise' ? 'CALL' : 'PUT', st, n)], pm = pe && pe.payout && Date.now() - pe.at < 60000 ? pe.payout / pe.ask : SYN_PAYOUT;
+  SYNA.trades.unshift({id: Date.now(), sym: s, side: side, stake: st, n: n, pm: pm, entry: null, seen: 0, status: 'open', t: Date.now()});
   SYNA.trades = SYNA.trades.slice(0, 300); synSave();
   SYN.msg = 'Bought ' + side.toUpperCase() + ' on ' + (SYN.names[s] || s) + ', ' + usd(st) + ' for ' + n + ' ticks. Entry is the next tick.';
 }
@@ -920,7 +966,7 @@ function synCursor(ev) {
 }
 function paintSynForm() {
   $('#synForm').innerHTML = '<div id="synPrice"></div><div id="synGameBox" hidden><canvas id="synGame" width="660" height="400" style="width:100%;height:auto;border-radius:12px;display:block"></canvas></div>' +
-    '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><button class="mini" data-syn="v:game">Game</button><button class="mini" data-syn="veh" id="synVeh">Plane</button><span style="flex:1"></span><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button></div>' +
+    '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><button class="mini" data-syn="v:game">Game</button><button class="mini" data-syn="veh" id="synVeh">Plane</button><button class="mini" data-syn="snd" id="synSnd">Sound off</button><span style="flex:1"></span><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button></div>' +
     '<div style="display:flex;gap:6px;margin:6px 0" id="synModes"><button class="mini" style="flex:1" data-syn="mode:rf">Rise / Fall</button><button class="mini" style="flex:1" data-syn="mode:mu">Multipliers</button></div>' +
     '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal">' +
     '<div id="synMuBox" hidden><label class="dim">Multiplier</label><select id="synMult" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"></select>' +
@@ -928,8 +974,8 @@ function paintSynForm() {
     '<label class="dim">Take profit in dollars (optional)</label><input type="number" id="synTP" placeholder="e.g. 10" min="0" step="1" inputmode="decimal">' +
     '<div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="up">Up</button><button class="act" style="flex:1" data-syn="down">Down</button></div>' +
     '<p class="dim" id="synMuNote" style="margin:8px 0 0"></p></div>' +
-    '<div id="synRfBox"><label class="dim">Duration</label><select id="synTicks" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"><option value="5">5 ticks</option><option value="10">10 ticks</option><option value="20">20 ticks</option></select>' +
-    '<div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="rise">Rise</button><button class="act" style="flex:1" data-syn="fall">Fall</button></div></div>' +
+    '<div id="synRfBox"><label class="dim">Duration</label><div class="dim" id="synDurNote"></div><select id="synTicks" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"><option value="2">2 ticks</option><option value="4">4 ticks</option><option value="5" selected>5 ticks</option><option value="10">10 ticks</option><option value="20">20 ticks</option></select>' +
+    '<div class="dim" id="synPay" style="margin:6px 0"></div><div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="rise">Rise</button><button class="act" style="flex:1" data-syn="fall">Fall</button></div></div>' +
     '<p class="dim" id="synMsg" style="margin:8px 0 0"></p>';
 }
 function paintSyn() {
@@ -945,14 +991,32 @@ function paintSyn() {
   const m = $('#synMsg'); if (m) m.textContent = SYN.msg;
   const gb = $('#synGameBox'); if (gb) { gb.hidden = SYN.view !== 'game'; if (SYN.view === 'game') gameStart(); }
   const vb = $('#synVeh'); if (vb) { vb.textContent = SYN.vehicle === 'car' ? 'Car' : 'Plane'; vb.style.display = SYN.view === 'game' ? '' : 'none'; }
-  const sel = $('#synMult');
-  if (sel && SYN.sel && SYN.multFor !== multGroup(SYN.sel)) {          // refill the multiplier list when you switch between crypto and synthetic
-    const g = multGroup(SYN.sel), list = MULT_CHOICES[g]; SYN.multFor = g;
-    sel.innerHTML = list.map((x, i) => '<option value="' + x + '"' + (i === (g === 'Crypto' ? 0 : 1) ? ' selected' : '') + '>x' + x + '</option>').join('');
+  const sb = $('#synSnd'); if (sb) { sb.textContent = SYN.sound ? 'Sound on' : 'Sound off'; sb.style.display = SYN.view === 'game' ? '' : 'none'; }
+  synAskCf(SYN.sel);
+  synAskPay();
+  { const pe = $('#synPay'); if (pe && SYN.sel) { const st = parseFloat(($('#synStake') || {}).value) || 0, n = parseInt(($('#synTicks') || {}).value, 10) || 5, a = SYN.pay[synPayKey(SYN.sel, 'CALL', st, n)], b = SYN.pay[synPayKey(SYN.sel, 'PUT', st, n)], ok = (x) => x && x.payout && Date.now() - x.at < 60000;
+    pe.textContent = ok(a) && ok(b) ? 'Live payout from Deriv for ' + usd(st) + ': Rise ' + usd(a.payout) + ', Fall ' + usd(b.payout) + '.' : 'Payout estimate: ' + SYN_PAYOUT + 'x, so ' + usd(st * SYN_PAYOUT) + ' on ' + usd(st) + ' (Deriv live payout not available here).'; } }
+  const cf = (SYN.sel && SYN.cf[SYN.sel]) || {}, sel = $('#synMult'), dsel = $('#synTicks');
+  const dKey = SYN.sel + ':' + (cf.rf ? 'r' : cf.pending ? 'p' : 'n');
+  if (dsel && SYN.sel && SYN.durKey !== dKey) {                          // Rise/Fall durations: use Deriv's limits when we have them
+    SYN.durKey = dKey; let list = [2, 4, 5, 10, 20], note = 'Deriv limits not loaded for this market, using the usual list.', exact = false;
+    if (cf.rf && cf.rf.lo.u === 't') {
+      list = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20].filter((x) => x >= cf.rf.lo.n && x <= cf.rf.hi.n); if (!list.length) list = [cf.rf.lo.n];
+      note = 'Deriv allows ' + cf.rf.lo.n + ' to ' + cf.rf.hi.n + ' ticks on this market.'; exact = true;
+    } else if (cf.rf) note = 'Deriv\'s shortest Rise/Fall here is ' + cf.rf.lo.n + cf.rf.lo.u + ' (not ticks), so tick trades here are only a practice approximation.';
+    const keep = dsel.value; dsel.innerHTML = list.map((x) => '<option value="' + x + '">' + x + (x === 1 ? ' tick' : ' ticks') + '</option>').join('');
+    dsel.value = list.indexOf(+keep) >= 0 ? keep : String(list.indexOf(5) >= 0 ? 5 : list[0]);
+    const dn = $('#synDurNote'); if (dn) { dn.textContent = note; dn.dataset.exact = exact ? '1' : ''; }
+  }
+  const mKey = SYN.sel + ':' + (cf.mult ? 'x' : 'e');
+  if (sel && SYN.sel && SYN.multFor !== mKey) {                          // multipliers: Deriv's real list if we have it, otherwise the estimate
+    const g = multGroup(SYN.sel), list = cf.mult || MULT_CHOICES[g]; SYN.multFor = mKey;
+    const pick = cf.mult ? (g === 'Crypto' ? list[0] : list.reduce((a, b) => (Math.abs(b - 100) < Math.abs(a - 100) ? b : a))) : list[g === 'Crypto' ? 0 : 1];
+    sel.innerHTML = list.map((x) => '<option value="' + x + '"' + (x === pick ? ' selected' : '') + '>x' + x + '</option>').join('');
   }
   const mb = $('#synMuBox'), rb = $('#synRfBox'); if (mb) { mb.hidden = SYN.mode !== 'mu'; rb.hidden = SYN.mode === 'mu'; }
   document.querySelectorAll('#synModes button').forEach((b) => { const on = b.dataset.syn === 'mode:' + SYN.mode; b.style.borderColor = on ? 'var(--acc)' : ''; b.style.color = on ? 'var(--acc)' : ''; });
-  const mn2 = $('#synMuNote'); if (mn2) { const st = parseFloat(($('#synStake') || {}).value) || 0, mu = parseInt(($('#synMult') || {}).value, 10) || 2, grp = SYN.sel ? multGroup(SYN.sel) : ''; mn2.textContent = 'Exposure ' + usd(st * mu) + ' (stake x multiplier). A 1% price move changes your result by about ' + usd(st * mu * 0.01) + '. Fee about ' + usd(st * mu * MULT_FEE) + '. You can lose at most your stake. ' + (grp === 'Crypto' ? 'Crypto moves more per minute than the synthetic indices, so even low multipliers matter.' : 'High multipliers (50x to 300x) are normal on Volatility indices, and they stop you out after a small move against you.') + ' The list of multipliers is an estimate, check Deriv for the exact ones.'; }
+  const mn2 = $('#synMuNote'); if (mn2) { const st = parseFloat(($('#synStake') || {}).value) || 0, mu = parseInt(($('#synMult') || {}).value, 10) || 2, grp = SYN.sel ? multGroup(SYN.sel) : ''; mn2.textContent = 'Exposure ' + usd(st * mu) + ' (stake x multiplier). A 1% price move changes your result by about ' + usd(st * mu * 0.01) + '. Fee about ' + usd(st * mu * MULT_FEE) + '. You can lose at most your stake. ' + (grp === 'Crypto' ? 'Crypto moves more per minute than the synthetic indices, so even low multipliers matter.' : 'High multipliers (50x to 300x) are normal on Volatility indices, and they stop you out after a small move against you.') + (cf.mult ? ' This multiplier list comes from Deriv.' : ' This multiplier list is an estimate, check Deriv for the exact ones.'); }
   document.querySelectorAll('#synCtl button').forEach((b) => { const k = b.dataset.syn; b.style.borderColor = (k === 'v:' + SYN.view || k === 'r:' + SYN.range) ? 'var(--acc)' : ''; b.style.color = (k === 'v:' + SYN.view || k === 'r:' + SYN.range) ? 'var(--acc)' : ''; });
   const tr = SYNA.trades, open = tr.filter((t) => t.status === 'open'), done = tr.filter((t) => t.status !== 'open');
   const mOpen = SYNA.mults.filter((x) => x.status === 'open'), mDone = SYNA.mults.filter((x) => x.status === 'closed');
@@ -969,6 +1033,41 @@ function paintSyn() {
 $('#sessionbot').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b && b.dataset.sbi) { SB.inst = b.dataset.sbi; paintSessions2(); } });
 /* ---------- game view: the market as a plane or a car. Height = price, speed = RSI, flat market = refuelling ---------- */
 SYN.vehicle = 'plane'; SYN.fuel = 20; SYN.gameRun = false; SYN.gl = 0; SYN.gt = 0; SYN.boost = 0; SYN.wasFlat = false; SYN.dispY = null;
+/* sound (off until you tap Sound) and game events */
+SYN.pay = {}; SYN.sound = false; SYN.event = null; let AC = null, ENG = null;
+function synEvent(type, msg) {
+  SYN.event = {type: type, msg: msg, at: Date.now()}; synBeep(type);
+  if ($('#tab-synth').hidden) return;
+  try { navigator.vibrate && navigator.vibrate(type === 'crash' ? [180, 70, 180] : type === 'win' ? [70, 40, 70] : 40); } catch (e) {}
+  let t = $('#synToast');                                                           // a banner in every view, not only in Game
+  if (!t) { t = document.createElement('div'); t.id = 'synToast'; t.style.cssText = 'position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:60;padding:12px 18px;border-radius:14px;font-weight:800;font-size:17px;box-shadow:0 8px 24px rgba(0,0,0,.5);transition:opacity .4s;max-width:90vw;text-align:center'; document.body.appendChild(t); }
+  t.textContent = (type === 'crash' ? '💥 ' : type === 'win' ? '🎉 ' : '') + msg;
+  t.style.background = type === 'crash' ? '#7f1d1d' : type === 'win' ? '#065f46' : '#78350f'; t.style.color = '#fff'; t.style.opacity = '1';
+  clearTimeout(SYN.toastT); SYN.toastT = setTimeout(() => { t.style.opacity = '0'; }, 3200);
+}
+function synAudio(on) {
+  SYN.sound = on;
+  if (on) { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.resume) AC.resume(); } catch (e) { SYN.sound = false; } }
+  else synEngineStop();
+}
+function synEngine(rsi, idle) {
+  if (!SYN.sound || !AC) return;
+  if (!ENG) { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sawtooth'; g.gain.value = 0.015; o.connect(g); g.connect(AC.destination); o.start(); ENG = {o: o, g: g}; }
+  ENG.o.frequency.setTargetAtTime(50 + rsi * 2.4, AC.currentTime, 0.1); ENG.g.gain.setTargetAtTime(idle ? 0.006 : 0.02, AC.currentTime, 0.1);
+}
+function synEngineStop() { if (ENG) { try { ENG.o.stop(); } catch (e) {} ENG = null; } }
+function synBeep(type) {
+  if (!SYN.sound || !AC || $('#tab-synth').hidden) return;
+  try {
+    const t = AC.currentTime;
+    if (type === 'crash') {
+      const len = AC.sampleRate * 0.6, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = AC.createBufferSource(), g = AC.createGain(); src.buffer = buf; g.gain.value = 0.25; src.connect(g); g.connect(AC.destination); src.start(t);
+    } else {
+      [[type === 'win' ? 660 : 200, 0], [type === 'win' ? 880 : 150, 0.12]].forEach((n) => { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = n[0]; g.gain.setValueAtTime(0.12, t + n[1]); g.gain.exponentialRampToValueAtTime(0.001, t + n[1] + 0.25); o.connect(g); g.connect(AC.destination); o.start(t + n[1]); o.stop(t + n[1] + 0.26); });
+    }
+  } catch (e) {}
+}
 function synRsi(v, n) {
   n = n || 14; if (v.length < n + 1) return 50;
   let g = 0, l = 0; for (let i = v.length - n; i < v.length; i++) { const d = v[i] - v[i - 1]; if (d > 0) g += d; else l -= d; }
@@ -1011,7 +1110,8 @@ function drawCar(c, x, y, ang, spin, boost, speed) {
   c.restore();
 }
 function gameDraw(c, W, H, o) {
-  const v = o.vals, n = v.length, info = o.info, speed = info.rsi / 100;
+  const v = o.vals, n = v.length, info = o.info, speed = info.rsi / 100, ev = o.event, age = ev ? ev.age : 99999, crashing = ev && ev.type === 'crash' && age < 1200;
+  c.save(); if (ev && ev.type === 'crash' && age < 600) c.translate((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12);
   const sky = c.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0b1d3a'); sky.addColorStop(1, '#1f4e79'); c.fillStyle = sky; c.fillRect(0, 0, W, H);
   c.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 0; i < 28; i++) { const sx = (((i * 97) % W) - o.cloud * 0.15 + W * 4) % W, sy = (i * 53) % (H * 0.5); c.fillRect(sx, sy, 2, 2); }   // stars
   c.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 6; i++) { const cx = (((i * 211) % (W + 160)) - o.cloud * (0.6 + (i % 3) * 0.4) + (W + 160) * 10) % (W + 160) - 80, cy = 60 + ((i * 67) % 120); c.beginPath(); c.ellipse(cx, cy, 46, 12, 0, 0, 7); c.ellipse(cx + 24, cy - 6, 30, 11, 0, 0, 7); c.fill(); }   // clouds
@@ -1025,13 +1125,26 @@ function gameDraw(c, W, H, o) {
   const target = Y(v[n - 1]); o.state.dispY = o.state.dispY == null ? target : o.state.dispY + (target - o.state.dispY) * 0.18;
   const k = Math.max(3, n - 5), ang = Math.max(-0.6, Math.min(0.6, Math.atan2(Y(v[n - 1]) - Y(v[k]), X(n - 1) - X(k)) * 1.4));
   const hover = info.dir === 'flat' ? Math.sin(o.t / 400) * 3 : 0;
-  if (o.vehicle === 'car') drawCar(c, xh, o.state.dispY, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0 : speed);
-  else drawPlane(c, xh, o.state.dispY - 26 + hover, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0.2 : speed);
+  if (crashing) { /* vehicle is wrecked for a moment */ } else if (o.vehicle === 'car') drawCar(c, xh, o.state.dispY, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0 : speed);
+  else if (!crashing) drawPlane(c, xh, o.state.dispY - 26 + hover, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0.2 : speed);
+  if (ev && age < 2200) {                                                           // crash explosion or landing confetti
+    const a = age / 2200, ex = xh, ey = o.state.dispY - (o.vehicle === 'car' ? 12 : 26);
+    if (ev.type === 'crash') {
+      for (let i = 0; i < 24; i++) { const an = i * 2.4, d = a * (40 + (i % 5) * 28); c.globalAlpha = Math.max(0, 1 - a); c.fillStyle = i % 3 ? '#fb923c' : '#fde047'; c.beginPath(); c.arc(ex + Math.cos(an) * d, ey + Math.sin(an) * d, 8 * (1 - a) + 2, 0, 7); c.fill(); }
+      c.globalAlpha = 1; c.fillStyle = 'rgba(239,68,68,' + (0.3 * (1 - a)).toFixed(2) + ')'; c.fillRect(0, 0, W, H);
+    } else if (ev.type === 'win') {
+      for (let i = 0; i < 30; i++) { c.globalAlpha = Math.max(0, 1 - a); c.fillStyle = ['#34d399', '#fde047', '#38bdf8', '#f472b6'][i % 4]; c.fillRect(ex + (i - 15) * 16 * (0.4 + a), ey - 40 + a * (60 + (i % 7) * 18) - (1 - a) * 30, 7, 7); }
+      c.globalAlpha = 1;
+    }
+    c.globalAlpha = Math.max(0, 1 - a * a); c.textAlign = 'center'; c.font = '800 38px sans-serif'; c.lineWidth = 6; c.strokeStyle = 'rgba(0,0,0,.6)'; c.strokeText(ev.msg, W / 2, H / 2 - 20);
+    c.fillStyle = ev.type === 'win' ? '#34d399' : ev.type === 'crash' ? '#f87171' : '#fbbf24'; c.fillText(ev.msg, W / 2, H / 2 - 20); c.textAlign = 'left'; c.globalAlpha = 1;
+  }
   // HUD
   c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(0, 0, W, 78);
   c.fillStyle = '#e6edf3'; c.font = '600 22px sans-serif'; c.fillText(o.name, 14, 30); c.font = '700 30px sans-serif'; c.fillText(o.priceTxt, 14, 66);
   const col = info.dir === 'up' ? '#34d399' : info.dir === 'down' ? '#f87171' : '#fbbf24';
-  c.textAlign = 'right'; c.fillStyle = col; c.font = '700 22px sans-serif'; c.fillText((info.dir === 'up' ? '▲ ' : info.dir === 'down' ? '▼ ' : '● ') + info.msg, W - 14, 32); c.textAlign = 'left';
+  c.textAlign = 'right'; c.fillStyle = col; c.font = '700 22px sans-serif'; c.fillText((info.dir === 'up' ? '▲ ' : info.dir === 'down' ? '▼ ' : '● ') + info.msg, W - 14, 32);
+  c.fillStyle = '#e6edf3'; c.font = '600 16px sans-serif'; c.fillText('Lap ' + (1 + Math.floor(o.flown / 100)) + ' · ' + (o.flown % 100) + '/100 ticks', W - 14, 60); c.textAlign = 'left';
   // fuel gauge
   c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(14, H - 50, 190, 36); c.fillStyle = '#e6edf3'; c.font = '600 14px sans-serif'; c.fillText('FUEL (calm market fills it)', 22, H - 34);
   c.fillStyle = '#334155'; c.fillRect(22, H - 26, 174, 8); c.fillStyle = o.state.fuel > 60 ? '#34d399' : '#fbbf24'; c.fillRect(22, H - 26, 1.74 * o.state.fuel, 8);
@@ -1039,10 +1152,11 @@ function gameDraw(c, W, H, o) {
   const cx = W - 70, cy = H - 18, r = 54; c.lineWidth = 9; [[0, 0.3, '#f87171'], [0.3, 0.7, '#fbbf24'], [0.7, 1, '#34d399']].forEach((s) => { c.beginPath(); c.strokeStyle = s[2]; c.arc(cx, cy, r, Math.PI * (1 + s[0]), Math.PI * (1 + s[1])); c.stroke(); });
   const a = Math.PI * (1 + speed); c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6)); c.stroke();
   c.fillStyle = '#e6edf3'; c.textAlign = 'center'; c.font = '700 20px sans-serif'; c.fillText(Math.round(info.rsi), cx, cy - 18); c.font = '600 12px sans-serif'; c.fillText('SPEED = RSI', cx, cy + 12); c.textAlign = 'left';
+  c.restore();
 }
 function gameLoop(ts) {
   const cv = $('#synGame'), box = $('#synGameBox');
-  if (!cv || SYN.view !== 'game' || $('#tab-synth').hidden || document.hidden || !SYN.sel) { SYN.gameRun = false; return; }
+  if (!cv || SYN.view !== 'game' || $('#tab-synth').hidden || document.hidden || !SYN.sel) { SYN.gameRun = false; synEngineStop(); return; }
   const v = (SYN.hist[SYN.sel] || []).slice(-SYN.range);
   if (v.length >= 4) {
     const dt = Math.min(0.1, (ts - (SYN.gl || ts)) / 1000); SYN.gl = ts;
@@ -1053,7 +1167,8 @@ function gameLoop(ts) {
     SYN.cloud += (60 + info.rsi * 3.2) * dt * (info.dir === 'flat' ? 0.15 : 1); SYN.spin = (SYN.spin || 0) + (4 + info.rsi / 100 * 40) * dt * (info.dir === 'flat' ? 0.3 : 1);
     const marks = SYNA.trades.filter((t) => t.status === 'open' && t.sym === SYN.sel && t.entry != null).map((t) => ({p: t.entry, label: t.side.toUpperCase() + ' entry'}))
       .concat(SYNA.mults.filter((m) => m.status === 'open' && m.sym === SYN.sel).map((m) => ({p: m.entry, label: m.side.toUpperCase() + ' x' + m.mult})));
-    gameDraw(cv.getContext('2d'), cv.width, cv.height, {vals: v, info: info, name: SYN.names[SYN.sel] || SYN.sel, priceTxt: synFmt(SYN.sel, SYN.px[SYN.sel]), marks: marks, cloud: SYN.cloud, spin: SYN.spin, t: ts, vehicle: SYN.vehicle, state: SYN});
+    gameDraw(cv.getContext('2d'), cv.width, cv.height, {vals: v, info: info, name: SYN.names[SYN.sel] || SYN.sel, priceTxt: synFmt(SYN.sel, SYN.px[SYN.sel]), marks: marks, cloud: SYN.cloud, spin: SYN.spin, t: ts, vehicle: SYN.vehicle, state: SYN, flown: (SYN.fl && SYN.fl[SYN.sel]) || 0, event: SYN.event ? {type: SYN.event.type, msg: SYN.event.msg, age: Date.now() - SYN.event.at} : null});
+    synEngine(info.rsi, info.dir === 'flat');
   }
   requestAnimationFrame(gameLoop);
 }
@@ -1069,6 +1184,7 @@ $('#tab-synth').addEventListener('click', (ev) => {
   else if (a === 'up' || a === 'down') multBuy(a);
   else if (a.indexOf('mode:') === 0) { SYN.mode = a.slice(5); SYN.msg = ''; }
   else if (a.indexOf('close:') === 0) { const m = SYNA.mults.find((x) => String(x.id) === a.slice(6)); if (m && m.status === 'open' && SYN.px[m.sym] != null) { multClose(m, SYN.px[m.sym], 'closed by you'); SYN.msg = 'Closed at ' + synFmt(m.sym, SYN.px[m.sym]) + ', result ' + signed(m.pnl - m.fee) + ' after the fee.'; } }
+  else if (a === 'snd') synAudio(!SYN.sound);
   else if (a === 'veh') SYN.vehicle = SYN.vehicle === 'car' ? 'plane' : 'car';
   else if (a.indexOf('v:') === 0) SYN.view = a.slice(2);
   else if (a.indexOf('r:') === 0) SYN.range = +a.slice(2);
