@@ -863,7 +863,7 @@ function synTick(s, q) {
     if (t.entry == null) { t.entry = q; t.seen = 0; changed = true; return; }
     t.seen++; changed = true;
     if (t.seen >= t.n) {
-      t.exit = q; const win = t.side === 'rise' ? q > t.entry : q < t.entry;
+      t.exit = q; t.closed = Date.now(); const win = t.side === 'rise' ? q > t.entry : q < t.entry;
       t.status = win ? 'won' : 'lost'; const pm = t.pm || SYN_PAYOUT; t.pnl = win ? t.stake * (pm - 1) : -t.stake;
       if (win) SYNA.cash += t.stake * pm;
       synEvent(win ? 'win' : 'lose', win ? 'LANDED! +$' + t.pnl.toFixed(2) : 'Missed -$' + t.stake.toFixed(2));
@@ -947,7 +947,7 @@ function dvContract(c) {
   const t = SYNA.dv.find((x) => String(x.id) === String(c.contract_id)); if (!t || t.status !== 'open') return;
   t.live = +c.profit || 0;
   if (c.is_sold === 1 || c.status === 'won' || c.status === 'lost' || c.status === 'sold') {
-    t.pnl = +c.profit || 0; t.status = t.pnl > 0 ? 'won' : 'lost'; t.closed = Date.now(); synSave();
+    t.pnl = +c.profit || 0; t.status = t.pnl > 0 ? 'won' : 'lost'; t.closed = Date.now(); t.exit = SYN.px[t.sym]; synSave();
     if (t.kind === 'mult' && t.pnl <= -t.stake * 0.99) synEvent('crash', 'CRASH! Stopped out');
     else if (t.pnl > 0) synEvent('win', 'LANDED! +$' + t.pnl.toFixed(2));
     else synEvent('lose', (t.kind === 'rf' ? 'Missed -$' : 'Closed -$') + Math.abs(t.pnl).toFixed(2));
@@ -974,7 +974,7 @@ async function dvTrade(kind, side) {
     const p = await dvCall(q); if (p.error) throw new Error(p.error.message || 'Deriv refused the quote.');
     const b = await dvCall({buy: p.proposal.id, price: +p.proposal.ask_price}); if (b.error) throw new Error(b.error.message || 'Deriv refused the trade.');
     const x = b.buy, over = st > synCap();
-    SYNA.dv.unshift({id: x.contract_id, kind: kind, sym: s, side: side, stake: +x.buy_price || st, n: q.duration || 0, mult: q.multiplier || 0, sl: q.limit_order && q.limit_order.stop_loss || null, tp: q.limit_order && q.limit_order.take_profit || null, payout: +x.payout || 0, over: over, status: 'open', t: Date.now(), live: 0});
+    SYNA.dv.unshift({entry: SYN.px[s], id: x.contract_id, kind: kind, sym: s, side: side, stake: +x.buy_price || st, n: q.duration || 0, mult: q.multiplier || 0, sl: q.limit_order && q.limit_order.stop_loss || null, tp: q.limit_order && q.limit_order.take_profit || null, payout: +x.payout || 0, over: over, status: 'open', t: Date.now(), live: 0});
     SYNA.dv = SYNA.dv.slice(0, 300); synSave();
     DV.ws.send(JSON.stringify({proposal_open_contract: 1, contract_id: x.contract_id, subscribe: 1}));
     SYN.msg = 'Deriv demo: bought ' + side.toUpperCase() + ' on ' + (SYN.names[s] || s) + ', stake ' + usd(+x.buy_price || st) + (kind === 'rf' ? ', pays ' + usd(+x.payout) + ' if it wins.' : ', x' + q.multiplier + '.');
@@ -1077,6 +1077,14 @@ function synBuy(side) {
 
 /* detailed price chart: line or candles, grid, price scale, last-price tag, entry lines with win zone, touch crosshair */
 SYN.view = 'line'; SYN.range = 60; SYN.cur = null; SYN.curTimer = null;
+function synMarks(sym) {   // extra lines: open Deriv demo entries, and every recent exit (stays 45 s)
+  const out = [], now = Date.now();
+  (SYNA.dv || []).forEach((t) => { if (t.sym === sym && t.status === 'open' && t.entry != null) out.push({p: t.entry, label: (t.side || '').toUpperCase() + ' entry (demo)', col: '#fbbf24', dash: true}); });
+  [].concat(SYNA.trades, SYNA.mults, SYNA.dv || []).forEach((t) => {
+    if (t.sym === sym && t.status !== 'open' && t.closed && now - t.closed < 45000 && t.exit != null) { const w = (t.pnl || 0) > 0; out.push({p: t.exit, label: (w ? '✔ closed +$' : '✖ closed -$') + Math.abs(t.pnl || 0).toFixed(2), col: w ? '#34d399' : '#f87171', dash: false}); }
+  });
+  return out;
+}
 function synZoom(f) { SYN.range = Math.max(15, Math.min(600, Math.round(SYN.range * f))); try { paintSyn(); } catch (e) {} }
 (function () {
   const sel = '#synPrice,#synGameBox,#gmCanvas';
@@ -1097,7 +1105,8 @@ function synChart(sym) {
   const open = SYNA.trades.filter((t) => t.status === 'open' && t.sym === sym && t.entry != null);
   let mn = Math.min(...v), mx = Math.max(...v);
   const mo = SYNA.mults.filter((m) => m.status === 'open' && m.sym === sym);
-  open.concat(mo).forEach((t) => { mn = Math.min(mn, t.entry); mx = Math.max(mx, t.entry); });
+  const xm = synMarks(sym);
+  open.concat(mo).forEach((t) => { mn = Math.min(mn, t.entry); mx = Math.max(mx, t.entry); }); xm.forEach((m) => { mn = Math.min(mn, m.p); mx = Math.max(mx, m.p); });
   const pad = (mx - mn || Math.abs(mx) * 0.0005 || 1) * 0.1; mn -= pad; mx += pad;
   const X = (i) => L + (v.length === 1 ? 0 : (i / (v.length - 1)) * pw), Y = (q) => T + (1 - (q - mn) / (mx - mn)) * ph;
   const f = (q) => synFmt(sym, q), last = v[v.length - 1], up = last >= v[0], col = up ? '#34d399' : '#f87171';
@@ -1116,6 +1125,7 @@ function synChart(sym) {
     const y = Y(m.entry), pnl = multPnl(m, last);
     g += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#38bdf8" stroke-dasharray="6 3"/><text x="' + (L + 3) + '" y="' + (y + 11 + i * 0).toFixed(1) + '" font-size="9" fill="#38bdf8">' + m.side.toUpperCase() + ' x' + m.mult + ' entry ' + f(m.entry) + ' · ' + (pnl >= 0 ? '+' : '-') + '$' + Math.abs(pnl).toFixed(2) + '</text>';
   });
+  xm.forEach((m) => { const y = Y(m.p); g += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="' + m.col + '" stroke-width="1.6"' + (m.dash ? ' stroke-dasharray="4 3"' : '') + '/><text x="' + (L + 3) + '" y="' + (y - 3).toFixed(1) + '" font-size="9" font-weight="700" fill="' + m.col + '">' + m.label + '</text>'; });
   if (SYN.view === 'candles') {
     const k = 5, nC = Math.ceil(v.length / k), cw = Math.max(2, (pw / nC) * 0.6);
     for (let c = 0; c < nC; c++) {
@@ -1311,7 +1321,7 @@ function gameDraw(c, W, H, o) {
   c.beginPath(); c.moveTo(0, H); v.forEach((q, i) => c.lineTo(X(i), Y(q))); c.lineTo(xh, H); c.closePath();                                // terrain = price history
   const gr = c.createLinearGradient(0, top, 0, H); gr.addColorStop(0, '#2d6a4f'); gr.addColorStop(1, '#0b2b1f'); c.fillStyle = gr; c.fill();
   c.beginPath(); v.forEach((q, i) => (i ? c.lineTo(X(i), Y(q)) : c.moveTo(X(i), Y(q)))); c.strokeStyle = '#86efac'; c.lineWidth = 3; c.stroke();
-  (o.marks || []).forEach((m) => { const y = Y(m.p); c.setLineDash([8, 6]); c.strokeStyle = '#fbbf24'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.fillStyle = '#fbbf24'; c.font = '600 18px sans-serif'; c.fillText('🏁 ' + m.label, 8, y - 6); });
+  (o.marks || []).forEach((m) => { const y = Y(m.p); c.setLineDash([8, 6]); c.strokeStyle = m.col || '#fbbf24'; c.lineWidth = 2; c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); c.setLineDash([]); c.fillStyle = m.col || '#fbbf24'; c.font = '600 18px sans-serif'; c.fillText((m.col ? '' : '🏁 ') + m.label, 8, y - 6); });
   const target = Y(v[n - 1]); o.state.dispY = o.state.dispY == null ? target : o.state.dispY + (target - o.state.dispY) * 0.18;
   const k = Math.max(3, n - 5), ang = Math.max(-0.6, Math.min(0.6, Math.atan2(Y(v[n - 1]) - Y(v[k]), X(n - 1) - X(k)) * 1.4));
   const hover = info.dir === 'flat' ? Math.sin(o.t / 400) * 3 : 0;
@@ -1357,7 +1367,7 @@ function gameLoop(ts) {
     SYN.boost = Math.max(0, SYN.boost - 0.25 * dt);
     SYN.cloud += (60 + info.rsi * 3.2) * dt * (info.dir === 'flat' ? 0.15 : 1); SYN.spin = (SYN.spin || 0) + (4 + info.rsi / 100 * 40) * dt * (info.dir === 'flat' ? 0.3 : 1);
     const marks = SYNA.trades.filter((t) => t.status === 'open' && t.sym === SYN.sel && t.entry != null).map((t) => ({p: t.entry, label: t.side.toUpperCase() + ' entry'}))
-      .concat(SYNA.mults.filter((m) => m.status === 'open' && m.sym === SYN.sel).map((m) => ({p: m.entry, label: m.side.toUpperCase() + ' x' + m.mult})));
+      .concat(SYNA.mults.filter((m) => m.status === 'open' && m.sym === SYN.sel).map((m) => ({p: m.entry, label: m.side.toUpperCase() + ' x' + m.mult}))).concat(synMarks(SYN.sel));
     gameDraw(cv.getContext('2d'), cv.width, cv.height, {vals: v, info: info, name: SYN.names[SYN.sel] || SYN.sel, priceTxt: synFmt(SYN.sel, SYN.px[SYN.sel]), marks: marks, cloud: SYN.cloud, spin: SYN.spin, t: ts, vehicle: SYN.vehicle, state: SYN, flown: (SYN.fl && SYN.fl[SYN.sel]) || 0, event: SYN.event ? {type: SYN.event.type, msg: SYN.event.msg, age: Date.now() - SYN.event.at} : null});
     synEngine(info.rsi, info.dir === 'flat');
   }
