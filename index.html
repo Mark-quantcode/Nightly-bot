@@ -70,6 +70,7 @@
 </section>
 <section id="tab-synth" hidden>
 <h2>Synthetic indices <span class="dim">· fake money, live Deriv prices</span></h2>
+<button class="act" data-syn="gm" style="margin:0 0 10px">🎮 Game mode</button>
 <div class="card" id="synTop"></div>
 <h2>Hunter rank</h2>
 <div class="card" id="synRank"></div>
@@ -1210,6 +1211,9 @@ SYN.vehicle = 'plane'; SYN.fuel = 20; SYN.gameRun = false; SYN.gl = 0; SYN.gt = 
 SYN.pay = {}; SYN.sound = false; SYN.event = null; let AC = null, ENG = null;
 function synEvent(type, msg) {
   SYN.event = {type: type, msg: msg, at: Date.now()}; synBeep(type);
+  { const h = SYNA.hs; h.streak = h.streak || 0; h.score = h.score || 0; h.best = h.best || 0;           // score and combo for Game mode
+    if (type === 'win') { h.streak++; h.score += 10 * Math.min(h.streak, 10); h.best = Math.max(h.best, h.score); } else if (type === 'crash' || type === 'lose') { h.streak = 0; }
+    synSave(); }
   if ($('#tab-synth').hidden) return;
   try { navigator.vibrate && navigator.vibrate(type === 'crash' ? [180, 70, 180] : type === 'win' ? [70, 40, 70] : 40); } catch (e) {}
   let t = $('#synToast');                                                           // a banner in every view, not only in Game
@@ -1328,8 +1332,9 @@ function gameDraw(c, W, H, o) {
   c.restore();
 }
 function gameLoop(ts) {
-  const cv = $('#synGame'), box = $('#synGameBox');
-  if (!cv || SYN.view !== 'game' || $('#tab-synth').hidden || document.hidden || !SYN.sel) { SYN.gameRun = false; synEngineStop(); return; }
+  const cv = SYN.gm ? $('#gmCanvas') : $('#synGame');
+  if (!cv || (!SYN.gm && (SYN.view !== 'game' || $('#tab-synth').hidden)) || document.hidden || !SYN.sel) { SYN.gameRun = false; synEngineStop(); return; }
+  if (SYN.gm) gmHud(ts);
   const v = (SYN.hist[SYN.sel] || []).slice(-SYN.range);
   if (v.length >= 4) {
     const dt = Math.min(0.1, (ts - (SYN.gl || ts)) / 1000); SYN.gl = ts;
@@ -1344,6 +1349,68 @@ function gameLoop(ts) {
     synEngine(info.rsi, info.dir === 'flat');
   }
   requestAnimationFrame(gameLoop);
+}
+
+/* ---------- GAME MODE: full screen, big climb / dive buttons, score and combo ---------- */
+SYN.gm = false; SYN.gmT = 0;
+(function () {
+  const d = document.createElement('div'); d.id = 'gm';
+  d.style.cssText = 'display:none;position:fixed;inset:0;z-index:50;background:#0b1622;color:#e6edf3;flex-direction:column;overflow-y:auto;-webkit-overflow-scrolling:touch';
+  d.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;position:sticky;top:0;background:#0b1622;z-index:2">' +
+    '<button class="mini" data-gm="exit" style="margin:0">← Exit</button><span style="flex:1"></span>' +
+    '<button class="mini" data-gm="prev" style="margin:0">◀</button><b id="gmName" style="min-width:120px;text-align:center;font-size:14px"></b><button class="mini" data-gm="next" style="margin:0">▶</button><span style="flex:1"></span>' +
+    '<button class="mini" data-gm="snd" id="gmSnd" style="margin:0">🔇</button></div>' +
+    '<div style="padding:0 12px"><canvas id="gmCanvas" width="660" height="400" style="width:100%;height:auto;border-radius:14px;display:block"></canvas></div>' +
+    '<div style="padding:8px 14px;display:flex;justify-content:space-between;font-weight:700"><span id="gmBal"></span><span id="gmScore"></span></div>' +
+    '<div id="gmMsg" class="dim" style="padding:0 14px;min-height:20px"></div>' +
+    '<div id="gmOpen" style="padding:4px 14px"></div>' +
+    '<div style="padding:6px 14px"><div class="dim" style="margin-bottom:4px">Stake</div><div id="gmStakes" style="display:flex;gap:6px;flex-wrap:wrap"></div>' +
+    '<div class="dim" style="margin:8px 0 4px">Ticks</div><div id="gmTicks" style="display:flex;gap:6px;flex-wrap:wrap"></div><div class="dim" id="gmPay" style="margin-top:8px"></div></div>' +
+    '<div style="display:flex;gap:12px;padding:10px 14px 22px;position:sticky;bottom:0;background:linear-gradient(transparent,#0b1622 30%)">' +
+    '<button data-gm="rise" style="flex:1;padding:20px 0;font-size:22px;font-weight:800;border:0;border-radius:16px;background:#10b981;color:#04130d">▲ CLIMB</button>' +
+    '<button data-gm="fall" style="flex:1;padding:20px 0;font-size:22px;font-weight:800;border:0;border-radius:16px;background:#ef4444;color:#fff">▼ DIVE</button></div>';
+  document.body.appendChild(d);
+  d.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-gm]'); if (!b) return; const a = b.dataset.gm;
+    if (a === 'exit') gmClose();
+    else if (a === 'prev' || a === 'next') { const i = SYN.syms.indexOf(SYN.sel), n = SYN.syms.length; if (n) { SYN.sel = SYN.syms[(i + (a === 'next' ? 1 : n - 1)) % n]; SYN.dispY = null; SYN.msg = ''; gmFill(true); } }
+    else if (a === 'snd') { synAudio(!SYN.sound); }
+    else if (a === 'rise' || a === 'fall') { if (SYN.money === 'dv') dvTrade('rf', a); else synBuy(a); }
+    else if (a.indexOf('stake:') === 0) { $('#synStake').value = a.slice(6); gmFill(true); }
+    else if (a.indexOf('ticks:') === 0) { $('#synTicks').value = a.slice(6); gmFill(true); }
+    else if (a.indexOf('close:') === 0) dvSell(a.slice(6));
+  });
+})();
+function gmOpen() {
+  SYN.gm = true; $('#gm').style.display = 'flex'; document.body.style.overflow = 'hidden';
+  if (SYN.money === 'dv') dvConnect();
+  if (!SYN.sel && SYN.syms.length) SYN.sel = SYN.syms[0];
+  gmFill(true); gameStart();
+}
+function gmClose() { SYN.gm = false; $('#gm').style.display = 'none'; document.body.style.overflow = ''; synEngineStop(); }
+function gmFill(force) {
+  const st = parseFloat($('#synStake').value) || 10, tk = $('#synTicks'), cur = tk ? tk.value : '5';
+  const chip = (a, label, on) => '<button data-gm="' + a + '" style="padding:10px 14px;border-radius:12px;border:2px solid ' + (on ? '#38bdf8' : '#334155') + ';background:' + (on ? '#0c4a6e' : '#111c2b') + ';color:#e6edf3;font-weight:700">' + label + '</button>';
+  $('#gmStakes').innerHTML = [1, 2, 5, 10, 25, 50, 100].map((x) => chip('stake:' + x, '$' + x, x === st)).join('');
+  const opts = tk ? Array.from(tk.options).map((o) => o.value) : ['2', '4', '5', '10'];
+  $('#gmTicks').innerHTML = opts.slice(0, 7).map((x) => chip('ticks:' + x, x + 't', x === cur)).join('');
+}
+function gmHud(ts) {
+  if (ts - SYN.gmT < 250) return; SYN.gmT = ts;
+  const s = SYN.sel, h = SYNA.hs, dv = SYN.money === 'dv';
+  $('#gmName').textContent = (SYN.names[s] || s || '') + (dv ? ' · Deriv demo' : ' · fake');
+  $('#gmBal').textContent = dv ? (DV.ok ? 'Deriv demo ' + usd(DV.bal) : 'Connecting…') : 'Balance ' + usd(SYNA.cash);
+  $('#gmScore').innerHTML = 'Score ' + (h.score || 0) + ' · 🔥 ' + (h.streak || 0) + ' <span class="dim">best ' + (h.best || 0) + '</span>';
+  $('#gmMsg').textContent = SYN.msg || '';
+  const st = parseFloat($('#synStake').value) || 0, n = parseInt($('#synTicks').value, 10) || 5;
+  synAskPay();
+  const a = SYN.pay[synPayKey(s, 'CALL', st, n)], b = SYN.pay[synPayKey(s, 'PUT', st, n)], ok = (x) => x && x.payout && Date.now() - x.at < 60000;
+  $('#gmPay').textContent = ok(a) && ok(b) ? 'Pays ' + usd(a.payout) + ' (climb) or ' + usd(b.payout) + ' (dive) on a win' : 'Pays about ' + usd(st * SYN_PAYOUT) + ' on a win';
+  const rows = [];
+  SYNA.trades.filter((t) => t.status === 'open').forEach((t) => rows.push('<div>' + (t.side === 'rise' ? '▲' : '▼') + ' ' + usd(t.stake) + ' · ' + (t.entry == null ? 'waiting for entry' : 'tick ' + t.seen + ' of ' + t.n) + '<div class="bar"><i style="width:' + (t.entry == null ? 0 : 100 * t.seen / t.n) + '%"></i></div></div>'));
+  SYNA.dv.filter((t) => t.status === 'open').forEach((t) => rows.push('<div>' + (t.side === 'rise' || t.side === 'up' ? '▲' : '▼') + ' ' + usd(t.stake) + ' <span class="tag">Deriv</span> · live <span class="' + cls(t.live) + '">' + signed(t.live) + '</span>' + (t.kind === 'mult' ? ' <button class="mini" data-gm="close:' + t.id + '">Close</button>' : '') + '</div>'));
+  $('#gmOpen').innerHTML = rows.join('');
+  const sb = $('#gmSnd'); if (sb) sb.textContent = SYN.sound ? '🔊' : '🔇';
 }
 function gameStart() { if (!SYN.gameRun) { SYN.gameRun = true; SYN.gl = 0; requestAnimationFrame(gameLoop); } }
 
@@ -1361,6 +1428,7 @@ $('#tab-synth').addEventListener('click', (ev) => {
   else if (a.indexOf('close:') === 0) { const m = SYNA.mults.find((x) => String(x.id) === a.slice(6)); if (m && m.status === 'open' && SYN.px[m.sym] != null) { multClose(m, SYN.px[m.sym], 'closed by you'); SYN.msg = 'Closed at ' + synFmt(m.sym, SYN.px[m.sym]) + ', result ' + signed(m.pnl - m.fee) + ' after the fee.'; } }
   else if (a === 'snd') synAudio(!SYN.sound);
   else if (a.indexOf('stk:') === 0) { $('#synStake').value = a.slice(4); }
+  else if (a === 'gm') gmOpen();
   else if (a === 'lock') { SYNA.lock = !SYNA.lock; synSave(); }
   else if (a === 'veh') SYN.vehicle = SYN.vehicle === 'car' ? 'plane' : 'car';
   else if (a.indexOf('v:') === 0) SYN.view = a.slice(2);
