@@ -827,7 +827,7 @@ function synConnect() {
       if (!SYN.names[s]) synAdd(s, s);
       if (t.pip_size != null) SYN.pip[s] = t.pip_size;
       if (SYN.first[s] == null) SYN.first[s] = q;
-      SYN.px[s] = q; (SYN.hist[s] = SYN.hist[s] || []).push(q); if (SYN.hist[s].length > 120) SYN.hist[s].shift();
+      SYN.px[s] = q; (SYN.hist[s] = SYN.hist[s] || []).push(q); if (SYN.hist[s].length > 600) SYN.hist[s].shift();
       SYN.fl = SYN.fl || {}; SYN.fl[s] = (SYN.fl[s] || 0) + 1;
       synTick(s, q);
     } else if (m.msg_type === 'proposal' && m.proposal && m.echo_req && m.echo_req.passthrough) {
@@ -1077,6 +1077,19 @@ function synBuy(side) {
 
 /* detailed price chart: line or candles, grid, price scale, last-price tag, entry lines with win zone, touch crosshair */
 SYN.view = 'line'; SYN.range = 60; SYN.cur = null; SYN.curTimer = null;
+function synZoom(f) { SYN.range = Math.max(15, Math.min(600, Math.round(SYN.range * f))); try { paintSyn(); } catch (e) {} }
+(function () {
+  const sel = '#synPrice,#synGameBox,#gmCanvas';
+  let d0 = 0, r0 = 0;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  document.addEventListener('touchstart', (e) => { if (e.touches.length === 2 && e.target.closest && e.target.closest(sel)) { d0 = dist(e.touches); r0 = SYN.range; } else d0 = 0; }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (d0 && e.touches.length === 2) { e.preventDefault(); const r = Math.max(15, Math.min(600, Math.round(r0 * d0 / dist(e.touches)))); if (r !== SYN.range) { SYN.range = r; try { paintSyn(); } catch (x) {} } }
+  }, { passive: false });
+  document.addEventListener('touchend', () => { d0 = 0; }, { passive: true });
+  document.addEventListener('wheel', (e) => { if (e.target.closest && e.target.closest(sel)) { e.preventDefault(); synZoom(e.deltaY > 0 ? 1.15 : 0.87); } }, { passive: false });
+  const st = document.createElement('style'); st.textContent = '#synPrice,#synGameBox,#gmCanvas{touch-action:pan-y}#gmCanvas{touch-action:none}'; document.head.appendChild(st);
+})();
 function synChart(sym) {
   const all = SYN.hist[sym] || [];
   if (all.length < 3) return '<p class="dim">Collecting ticks… a new one arrives every second or two.</p>';
@@ -1137,7 +1150,7 @@ function paintSynForm() {
   $('#synForm').innerHTML = '<div style="display:flex;gap:6px;margin-bottom:8px" id="synMoneyBtns"><button class="mini" style="flex:1" data-syn="money:app">App fake money</button><button class="mini" style="flex:1" data-syn="money:dv">Deriv demo</button></div>' +
     '<div id="synDvBox" hidden><div id="synDvInfo"></div><label class="dim">Keep this much for the bots (dollars, 0 = no reserve)</label><input type="number" id="synReserve" value="0" min="0" step="10" inputmode="decimal"></div>' +
     '<div id="synPrice"></div><div id="synGameBox" hidden><canvas id="synGame" width="660" height="400" style="width:100%;height:auto;border-radius:12px;display:block"></canvas></div>' +
-    '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><button class="mini" data-syn="v:game">Game</button><button class="mini" data-syn="veh" id="synVeh">Plane</button><button class="mini" data-syn="snd" id="synSnd">Sound off</button><span style="flex:1"></span><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button></div>' +
+    '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><button class="mini" data-syn="v:game">Game</button><button class="mini" data-syn="veh" id="synVeh">Plane</button><button class="mini" data-syn="snd" id="synSnd">Sound off</button><span style="flex:1"></span><button class="mini" data-syn="z:in">＋</button><button class="mini" data-syn="z:out">－</button><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button><button class="mini" data-syn="r:300">300</button></div>' +
     '<div style="display:flex;gap:6px;margin:6px 0" id="synModes"><button class="mini" style="flex:1" data-syn="mode:rf">Rise / Fall</button><button class="mini" style="flex:1" data-syn="mode:mu">Multipliers</button></div>' +
     '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal"><div id="synStk" style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">' + [1, 2, 5, 10, 25, 50, 100].map((x) => '<button class="mini" data-syn="stk:' + x + '">$' + x + '</button>').join('') + '</div>' +
     '<div id="synMuBox" hidden><label class="dim">Multiplier</label><select id="synMult" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"></select>' +
@@ -1433,6 +1446,8 @@ $('#tab-synth').addEventListener('click', (ev) => {
   else if (a === 'veh') SYN.vehicle = SYN.vehicle === 'car' ? 'plane' : 'car';
   else if (a.indexOf('v:') === 0) SYN.view = a.slice(2);
   else if (a.indexOf('r:') === 0) SYN.range = +a.slice(2);
+  else if (a === 'z:in') synZoom(0.7);
+  else if (a === 'z:out') synZoom(1.4);
   else if (a === 'reset') {
     if (!SYN.armed) { SYN.armed = true; b.textContent = 'Tap again to reset to ' + usd(SYN_START); setTimeout(() => { SYN.armed = false; b.textContent = 'Reset fake balance'; }, 4000); return; }
     SYNA = synFresh(); synSave(); SYN.msg = 'Fake balance reset.'; SYN.armed = false; b.textContent = 'Reset fake balance';
