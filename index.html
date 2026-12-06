@@ -1096,7 +1096,7 @@ function synZoom(f) { SYN.range = Math.max(15, Math.min(600, Math.round(SYN.rang
   }, { passive: false });
   document.addEventListener('touchend', () => { d0 = 0; }, { passive: true });
   document.addEventListener('wheel', (e) => { if (e.target.closest && e.target.closest(sel)) { e.preventDefault(); synZoom(e.deltaY > 0 ? 1.15 : 0.87); } }, { passive: false });
-  const st = document.createElement('style'); st.textContent = '#synPrice,#synGameBox,#gmCanvas{touch-action:pan-y}#gmCanvas{touch-action:none}'; document.head.appendChild(st);
+  const st = document.createElement('style'); st.textContent = '#synPrice,#synGameBox,#gmCanvas{touch-action:pan-y}#gmCanvas{touch-action:none}@media (orientation:landscape) and (max-height:600px){#gm{overflow-y:auto}#gm>*{margin-left:60vw !important}#gm>div:nth-child(2){position:fixed !important;left:0;top:0;width:60vw;height:100vh;margin:0 !important;padding:6px !important;box-sizing:border-box;z-index:1}#gmCanvas{width:100% !important;height:100% !important}#gm>div:first-child{flex-wrap:wrap;gap:4px !important;padding:6px 8px !important}#gm #gmName{min-width:0 !important;font-size:12px !important}#gm .mini{padding:5px 8px !important;font-size:12px !important}#gm>div:last-child{padding:6px 10px 10px !important}#gm>div:nth-last-child(2){padding-bottom:70px !important}}'; document.head.appendChild(st);
 })();
 function synChart(sym) {
   const all = SYN.hist[sym] || [];
@@ -1160,7 +1160,7 @@ function paintSynForm() {
   $('#synForm').innerHTML = '<div style="display:flex;gap:6px;margin-bottom:8px" id="synMoneyBtns"><button class="mini" style="flex:1" data-syn="money:app">App fake money</button><button class="mini" style="flex:1" data-syn="money:dv">Deriv demo</button></div>' +
     '<div id="synDvBox" hidden><div id="synDvInfo"></div><label class="dim">Keep this much for the bots (dollars, 0 = no reserve)</label><input type="number" id="synReserve" value="0" min="0" step="10" inputmode="decimal"></div>' +
     '<div id="synPrice"></div><div id="synGameBox" hidden><canvas id="synGame" width="660" height="400" style="width:100%;height:auto;border-radius:12px;display:block"></canvas></div>' +
-    '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><button class="mini" data-syn="v:game">Game</button><button class="mini" data-syn="veh" id="synVeh">Plane</button><button class="mini" data-syn="snd" id="synSnd">Sound off</button><span style="flex:1"></span><button class="mini" data-syn="z:in">＋</button><button class="mini" data-syn="z:out">－</button><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button><button class="mini" data-syn="r:300">300</button></div>' +
+    '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><button class="mini" data-syn="v:game">Game</button><button class="mini" data-syn="veh" id="synVeh">Plane</button><button class="mini" data-syn="snd" id="synSnd">Sound off</button><span style="flex:1"></span><button class="mini" data-syn="z:in">＋</button><button class="mini" data-syn="z:out">－</button><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button><button class="mini" data-syn="r:300">300</button><button class="mini" data-syn="r:600">All</button></div>' +
     '<div style="display:flex;gap:6px;margin:6px 0" id="synModes"><button class="mini" style="flex:1" data-syn="mode:rf">Rise / Fall</button><button class="mini" style="flex:1" data-syn="mode:mu">Multipliers</button></div>' +
     '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal"><div id="synStk" style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">' + [1, 2, 5, 10, 25, 50, 100].map((x) => '<button class="mini" data-syn="stk:' + x + '">$' + x + '</button>').join('') + '</div>' +
     '<div id="synMuBox" hidden><label class="dim">Multiplier</label><select id="synMult" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"></select>' +
@@ -1356,6 +1356,7 @@ function gameDraw(c, W, H, o) {
 }
 function gameLoop(ts) {
   const cv = SYN.gm ? $('#gmCanvas') : $('#synGame');
+  if (cv && SYN.gm) { const land = innerWidth > innerHeight, r = cv.getBoundingClientRect(); if (land && r.width > 50) { const w = Math.round(r.width * 1.5), h = Math.round(r.height * 1.5); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } } else if (cv.width !== 660) { cv.width = 660; cv.height = 400; } }
   if (!cv || (!SYN.gm && (SYN.view !== 'game' || $('#tab-synth').hidden)) || document.hidden || !SYN.sel) { SYN.gameRun = false; synEngineStop(); return; }
   if (SYN.gm) gmHud(ts);
   const v = (SYN.hist[SYN.sel] || []).slice(-SYN.range);
@@ -1382,7 +1383,7 @@ SYN.gm = false; SYN.gmT = 0;
   d.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;position:sticky;top:0;background:#0b1622;z-index:2">' +
     '<button class="mini" data-gm="exit" style="margin:0">← Exit</button><span style="flex:1"></span>' +
     '<button class="mini" data-gm="prev" style="margin:0">◀</button><b id="gmName" style="min-width:120px;text-align:center;font-size:14px"></b><button class="mini" data-gm="next" style="margin:0">▶</button><span style="flex:1"></span>' +
-    '<button class="mini" data-gm="snd" id="gmSnd" style="margin:0">🔇</button></div>' +
+    '<button class="mini" data-gm="fit" id="gmFit" style="margin:0">⤢ Fit</button><button class="mini" data-gm="rot" style="margin:0">⟳</button><button class="mini" data-gm="snd" id="gmSnd" style="margin:0">🔇</button></div>' +
     '<div style="padding:0 12px"><canvas id="gmCanvas" width="660" height="400" style="width:100%;height:auto;border-radius:14px;display:block"></canvas></div>' +
     '<div style="padding:8px 14px;display:flex;justify-content:space-between;font-weight:700"><span id="gmBal"></span><span id="gmScore"></span></div>' +
     '<div id="gmMsg" class="dim" style="padding:0 14px;min-height:20px"></div>' +
@@ -1398,6 +1399,8 @@ SYN.gm = false; SYN.gmT = 0;
     if (a === 'exit') gmClose();
     else if (a === 'prev' || a === 'next') { const i = SYN.syms.indexOf(SYN.sel), n = SYN.syms.length; if (n) { SYN.sel = SYN.syms[(i + (a === 'next' ? 1 : n - 1)) % n]; SYN.dispY = null; SYN.msg = ''; gmFill(true); } }
     else if (a === 'snd') { synAudio(!SYN.sound); }
+    else if (a === 'fit') { SYN.range = SYN.range >= 300 ? 60 : 600; }
+    else if (a === 'rot') { try { const p = document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : null; Promise.resolve(p).then(() => screen.orientation.lock('landscape')).catch(() => { SYN.msg = 'Turn your phone sideways (switch off rotation lock).'; }); } catch (e) { SYN.msg = 'Turn your phone sideways (switch off rotation lock).'; } }
     else if (a === 'rise' || a === 'fall') { if (SYN.money === 'dv') dvTrade('rf', a); else synBuy(a); }
     else if (a.indexOf('stake:') === 0) { $('#synStake').value = a.slice(6); gmFill(true); }
     else if (a.indexOf('ticks:') === 0) { $('#synTicks').value = a.slice(6); gmFill(true); }
@@ -1410,7 +1413,7 @@ function gmOpen() {
   if (!SYN.sel && SYN.syms.length) SYN.sel = SYN.syms[0];
   gmFill(true); gameStart();
 }
-function gmClose() { SYN.gm = false; $('#gm').style.display = 'none'; document.body.style.overflow = ''; synEngineStop(); }
+function gmClose() { try { screen.orientation.unlock(); if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {} SYN.gm = false; $('#gm').style.display = 'none'; document.body.style.overflow = ''; synEngineStop(); }
 function gmFill(force) {
   const st = parseFloat($('#synStake').value) || 10, tk = $('#synTicks'), cur = tk ? tk.value : '5';
   const chip = (a, label, on) => '<button data-gm="' + a + '" style="padding:10px 14px;border-radius:12px;border:2px solid ' + (on ? '#38bdf8' : '#334155') + ';background:' + (on ? '#0c4a6e' : '#111c2b') + ';color:#e6edf3;font-weight:700">' + label + '</button>';
