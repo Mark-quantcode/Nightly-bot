@@ -71,6 +71,8 @@
 <section id="tab-synth" hidden>
 <h2>Synthetic indices <span class="dim">· fake money, live Deriv prices</span></h2>
 <div class="card" id="synTop"></div>
+<h2>Hunter rank</h2>
+<div class="card" id="synRank"></div>
 <div class="card"><div id="synHead"></div><div id="synList"></div></div>
 <h2>Trade</h2>
 <div class="card" id="synForm"></div>
@@ -757,8 +759,8 @@ const SYN_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const SYN_PAYOUT = 1.9, SYN_START = 1000;      // a win returns stake x 1.9 (about; the real payout varies), a loss loses the stake
 const SYN_FALLBACK = [['R_10', 'Volatility 10 Index'], ['R_25', 'Volatility 25 Index'], ['R_50', 'Volatility 50 Index'], ['R_75', 'Volatility 75 Index'], ['R_100', 'Volatility 100 Index'], ['1HZ10V', 'Volatility 10 (1s) Index'], ['1HZ25V', 'Volatility 25 (1s) Index'], ['1HZ50V', 'Volatility 50 (1s) Index'], ['1HZ75V', 'Volatility 75 (1s) Index'], ['1HZ100V', 'Volatility 100 (1s) Index']];
 const SYN = {cf: {}, durKey: null, group: {}, ws: null, ok: false, started: false, syms: [], names: {}, pip: {}, px: {}, first: {}, hist: {}, sel: null, msg: '', err: '', armed: false};
-function synFresh() { return {cash: SYN_START, trades: [], mults: []}; }
-function synLoad() { try { const j = JSON.parse(localStorage.getItem('synth_v1') || 'null'); if (j && typeof j.cash === 'number' && Array.isArray(j.trades)) { if (!Array.isArray(j.mults)) j.mults = []; return j; } } catch (e) {} return synFresh(); }
+function synFresh() { return {cash: SYN_START, trades: [], mults: [], rank: {lvl: 0, since: Date.now(), base: SYN_START}, hs: {peak: SYN_START, ch: {}}, lock: false, lockv2: 1, dv: []}; }
+function synLoad() { try { const j = JSON.parse(localStorage.getItem('synth_v1') || 'null'); if (j && typeof j.cash === 'number' && Array.isArray(j.trades)) { if (!Array.isArray(j.mults)) j.mults = []; if (!j.rank) j.rank = {lvl: 0, since: Date.now(), base: j.cash}; if (!j.hs) j.hs = {peak: Math.max(SYN_START, j.cash), ch: {}}; if (!j.lockv2) { j.lock = false; j.lockv2 = 1; } if (j.lock == null) j.lock = false; if (!Array.isArray(j.dv)) j.dv = []; return j; } } catch (e) {} return synFresh(); }
 let SYNA = synLoad();
 function synSave() { try { localStorage.setItem('synth_v1', JSON.stringify(SYNA)); } catch (e) {} }
 const synFmt = (s, p) => p == null ? '-' : p.toFixed(SYN.pip[s] != null ? SYN.pip[s] : 2);
@@ -889,19 +891,185 @@ function multBuy(side) {
   if (!s || q == null) { SYN.msg = 'Wait for a live price first.'; return; }
   if (!(st >= 1)) { SYN.msg = 'Stake must be at least $1.'; return; }
   if (st + fee > SYNA.cash) { SYN.msg = 'Not enough fake balance. You have ' + usd(SYNA.cash) + '.'; return; }
+  if (SYNA.lock && st > synCap()) { SYN.msg = 'Your rank (' + SYN_LV[SYNA.rank.lvl].name + ') allows stakes up to ' + usd(synCap()) + '. Rank up to unlock bigger stakes.'; return; }
   SYNA.cash -= st + fee;
-  SYNA.mults.unshift({id: Date.now(), sym: s, side: side, stake: st, mult: mult, entry: q, sl: sl > 0 ? sl : null, tp: tp > 0 ? tp : null, fee: fee, status: 'open', t: Date.now()});
+  SYNA.mults.unshift({id: Date.now(), sym: s, side: side, stake: st, mult: mult, entry: q, sl: sl > 0 ? sl : null, tp: tp > 0 ? tp : null, fee: fee, over: st > synCap(), status: 'open', t: Date.now()});
   SYNA.mults = SYNA.mults.slice(0, 300); synSave();
   SYN.msg = 'Opened ' + side.toUpperCase() + ' x' + mult + ' on ' + (SYN.names[s] || s) + ' at ' + synFmt(s, q) + '. Fee ' + usd(fee) + '. Stop out if you lose ' + usd(st) + '.';
+}
+function synCap() { return SYN_LV[SYNA.rank.lvl].cap; }
+/* ---------- Deriv DEMO mode: trades are placed on your Deriv demo account (never a real one) ---------- */
+const DV = {ws: null, ok: false, conn: false, want: false, acct: null, bal: null, cur: 'USD', err: '', pend: {}, rid: 1000, ping: null};
+SYN.money = 'app'; try { if (localStorage.getItem('syn_money') === 'dv') SYN.money = 'dv'; } catch (e) {}
+SYNA.dv = SYNA.dv || [];
+function dvReserve() { const v = parseFloat(($('#synReserve') || {}).value); return v >= 0 ? v : 0; }
+function dvCall(msg) {
+  return new Promise((res, rej) => {
+    if (!DV.ws || DV.ws.readyState !== 1) { rej(new Error('Not connected to Deriv yet.')); return; }
+    const id = ++DV.rid; msg.req_id = id; DV.pend[id] = res; setTimeout(() => { if (DV.pend[id]) { delete DV.pend[id]; rej(new Error('Deriv did not answer in time.')); } }, 15000);
+    DV.ws.send(JSON.stringify(msg));
+  });
+}
+async function dvConnect() {
+  if (DV.conn || DV.ok) return; const c = CRED.deriv;
+  if (!c) { DV.err = 'Save your Deriv App ID and token in the Accounts tab first (a token that also has Trade permission).'; return; }
+  DV.conn = true; DV.err = ''; DV.want = true;
+  try {
+    const H = {'Authorization': 'Bearer ' + c.token, 'Deriv-App-ID': c.app, 'Content-Type': 'application/json'};
+    const r = await fetch('https://api.derivws.com/trading/v1/options/accounts', {headers: H}); const j = await r.json();
+    if (!r.ok) throw new Error('Deriv: HTTP ' + r.status);
+    const a = ((j && j.data) || []).filter((x) => x.account_type === 'demo' && x.status === 'active')[0];
+    if (!a) throw new Error('No active Deriv demo account found.');
+    const r2 = await fetch('https://api.derivws.com/trading/v1/options/accounts/' + a.account_id + '/otp', {method: 'POST', headers: H, body: '{}'}); const j2 = await r2.json();
+    if (!r2.ok) throw new Error('Deriv: HTTP ' + r2.status + (j2 && j2.error ? ' ' + JSON.stringify(j2.error).slice(0, 120) : ''));
+    const url = j2 && j2.data && j2.data.url;
+    if (!url || url.indexOf('/ws/demo') < 0) throw new Error('Safety stop: this was not a demo connection, so the app refused it.');
+    DV.acct = a; DV.bal = +a.balance; DV.cur = a.currency;
+    const ws = new WebSocket(url); DV.ws = ws;
+    ws.onopen = () => {
+      DV.ok = true; DV.conn = false; DV.err = '';
+      ws.send(JSON.stringify({balance: 1, subscribe: 1}));
+      SYNA.dv.filter((t) => t.status === 'open').forEach((t) => ws.send(JSON.stringify({proposal_open_contract: 1, contract_id: t.id, subscribe: 1})));   // pick up anything that finished while you were away
+      clearInterval(DV.ping); DV.ping = setInterval(() => { try { ws.send(JSON.stringify({ping: 1})); } catch (e) {} }, 30000);
+    };
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.msg_type === 'balance' && m.balance) DV.bal = +m.balance.balance;
+      if (m.msg_type === 'proposal_open_contract' && m.proposal_open_contract) dvContract(m.proposal_open_contract);
+      if (m.req_id && DV.pend[m.req_id]) { const f = DV.pend[m.req_id]; delete DV.pend[m.req_id]; f(m); }
+    };
+    ws.onclose = () => { DV.ok = false; DV.conn = false; clearInterval(DV.ping); if (DV.want && SYN.money === 'dv') setTimeout(dvConnect, 4000); };
+    ws.onerror = () => { DV.err = 'The Deriv connection dropped. Retrying.'; };
+  } catch (e) { DV.conn = false; DV.ok = false; DV.err = e instanceof TypeError ? 'Could not reach Deriv from the browser (network or CORS). Try mobile data, or tell me the exact message.' : e.message; setTimeout(() => { if (DV.want && SYN.money === 'dv') dvConnect(); }, 15000); }
+}
+function dvContract(c) {
+  const t = SYNA.dv.find((x) => String(x.id) === String(c.contract_id)); if (!t || t.status !== 'open') return;
+  t.live = +c.profit || 0;
+  if (c.is_sold === 1 || c.status === 'won' || c.status === 'lost' || c.status === 'sold') {
+    t.pnl = +c.profit || 0; t.status = t.pnl > 0 ? 'won' : 'lost'; t.closed = Date.now(); synSave();
+    if (t.kind === 'mult' && t.pnl <= -t.stake * 0.99) synEvent('crash', 'CRASH! Stopped out');
+    else if (t.pnl > 0) synEvent('win', 'LANDED! +$' + t.pnl.toFixed(2));
+    else synEvent('lose', (t.kind === 'rf' ? 'Missed -$' : 'Closed -$') + Math.abs(t.pnl).toFixed(2));
+  }
+}
+function dvCheck(st) {
+  if (!DV.ok) { SYN.msg = DV.err || 'Connecting to your Deriv demo account…'; return false; }
+  if (!SYN.sel || SYN.px[SYN.sel] == null) { SYN.msg = 'Wait for a live price first.'; return false; }
+  if (!(st >= 1)) { SYN.msg = 'Stake must be at least $1.'; return false; }
+  if (SYNA.lock && st > synCap()) { SYN.msg = 'Your rank (' + SYN_LV[SYNA.rank.lvl].name + ') allows stakes up to ' + usd(synCap()) + '. Rank up to unlock bigger stakes.'; return false; }
+  if (DV.bal - st < dvReserve()) { SYN.msg = 'That would dip into the ' + usd(dvReserve()) + ' reserve kept for your bots. Your Deriv demo balance is ' + usd(DV.bal) + '.'; return false; }
+  return true;
+}
+async function dvTrade(kind, side) {
+  const s = SYN.sel, st = parseFloat($('#synStake').value); if (!dvCheck(st)) return;
+  const q = {proposal: 1, amount: st, basis: 'stake', currency: DV.cur, underlying_symbol: s};
+  if (kind === 'rf') { q.contract_type = side === 'rise' ? 'CALL' : 'PUT'; q.duration = parseInt($('#synTicks').value, 10) || 5; q.duration_unit = 't'; }
+  else {
+    q.contract_type = side === 'up' ? 'MULTUP' : 'MULTDOWN'; q.multiplier = parseInt($('#synMult').value, 10) || 2;
+    const sl = parseFloat($('#synSL').value), tp = parseFloat($('#synTP').value), lo = {}; if (sl > 0) lo.stop_loss = sl; if (tp > 0) lo.take_profit = tp; if (Object.keys(lo).length) q.limit_order = lo;
+  }
+  SYN.msg = 'Sending to Deriv…'; paintSyn();
+  try {
+    const p = await dvCall(q); if (p.error) throw new Error(p.error.message || 'Deriv refused the quote.');
+    const b = await dvCall({buy: p.proposal.id, price: +p.proposal.ask_price}); if (b.error) throw new Error(b.error.message || 'Deriv refused the trade.');
+    const x = b.buy, over = st > synCap();
+    SYNA.dv.unshift({id: x.contract_id, kind: kind, sym: s, side: side, stake: +x.buy_price || st, n: q.duration || 0, mult: q.multiplier || 0, sl: q.limit_order && q.limit_order.stop_loss || null, tp: q.limit_order && q.limit_order.take_profit || null, payout: +x.payout || 0, over: over, status: 'open', t: Date.now(), live: 0});
+    SYNA.dv = SYNA.dv.slice(0, 300); synSave();
+    DV.ws.send(JSON.stringify({proposal_open_contract: 1, contract_id: x.contract_id, subscribe: 1}));
+    SYN.msg = 'Deriv demo: bought ' + side.toUpperCase() + ' on ' + (SYN.names[s] || s) + ', stake ' + usd(+x.buy_price || st) + (kind === 'rf' ? ', pays ' + usd(+x.payout) + ' if it wins.' : ', x' + q.multiplier + '.');
+  } catch (e) { SYN.msg = 'Deriv: ' + e.message; }
+}
+async function dvSell(id) { try { const r = await dvCall({sell: id, price: 0}); SYN.msg = r.error ? 'Deriv: ' + (r.error.message || 'could not close') : 'Closing on Deriv…'; } catch (e) { SYN.msg = 'Deriv: ' + e.message; } }
+document.addEventListener('change', (e) => { if (e.target && e.target.id === 'synReserve') { try { localStorage.setItem('dv_reserve', e.target.value); } catch (x) {} } });
+function paintDv() {
+  const on = SYN.money === 'dv';
+  document.querySelectorAll('#synMoneyBtns button').forEach((b) => { const sel = b.dataset.syn === 'money:' + SYN.money; b.style.borderColor = sel ? 'var(--acc)' : ''; b.style.color = sel ? 'var(--acc)' : ''; });
+  const rs = $('#synReserve'); if (rs && !rs.dataset.init) { rs.dataset.init = '1'; try { const v = localStorage.getItem('dv_reserve'); if (v != null) rs.value = v; } catch (e) {} }
+  const box = $('#synDvBox'); if (box) box.hidden = !on;
+  if (!on) return;
+  if (!DV.ok && !DV.conn && !DV.want) dvConnect();
+  const info = $('#synDvInfo'); if (!info) return;
+  const low = DV.bal != null && DV.bal < 50;
+  info.innerHTML = DV.ok ? '<div class="dim">' + dot('g') + 'Connected to Deriv demo account <b>' + esc(DV.acct.account_id) + '</b></div><div class="big">' + usd(DV.bal) + '</div>' +
+      '<div class="dim">Your bots trade on this same account (the first active demo account). ' + (dvReserve() > 0 ? 'Reserve kept for them: ' + usd(dvReserve()) + '.' : 'No reserve set, you choose your stake freely.') + '</div>' + (low ? '<p class="err">Balance is low for the bots ($1 per trade, several a day). Top up the demo account on Deriv.</p>' : '')
+    : (DV.err ? '<p class="err">' + esc(DV.err) + '</p>' : '<div class="dim">' + dot('a') + 'Connecting to your Deriv demo account…</div>');
+}
+function paintDvLists() {
+  if (SYN.money !== 'dv') return;
+  const open = SYNA.dv.filter((t) => t.status === 'open'), done = SYNA.dv.filter((t) => t.status !== 'open').sort((a, b) => b.closed - a.closed).slice(0, 12);
+  const row = (t, isOpen) => '<div class="row"><span>' + esc(t.side.toUpperCase()) + (t.kind === 'mult' ? ' x' + t.mult : '') + ' ' + esc(SYN.names[t.sym] || t.sym) + ' <span class="tag">Deriv</span><br><span class="dim">stake ' + usd(t.stake) + (t.kind === 'rf' ? ' · ' + t.n + ' ticks' : '') + (t.sl ? ' · SL ' + usd(t.sl) : '') + (t.tp ? ' · TP ' + usd(t.tp) : '') + '</span></span><span style="text-align:right"><span class="' + cls(isOpen ? t.live : t.pnl) + '">' + signed(isOpen ? t.live : t.pnl) + '</span>' + (isOpen && t.kind === 'mult' ? '<br><button class="mini" data-syn="dvclose:' + t.id + '">Close</button>' : '') + '</span></div>';
+  const o = $('#synOpen'), h = $('#synHist');
+  if (open.length) o.innerHTML = open.map((t) => row(t, true)).join('') + (o.innerHTML.indexOf('No open trades') >= 0 ? '' : o.innerHTML);
+  if (done.length) h.innerHTML = done.map((t) => row(t, false)).join('') + (h.innerHTML.indexOf('No finished trades') >= 0 ? '' : h.innerHTML);
+  if (DV.ok) $('#synTop').innerHTML = '<div class="dim">Deriv demo balance</div><div class="big">' + usd(DV.bal) + '</div><div class="dim">Trades below go to Deriv. The app fake balance is paused.</div>';
+}
+/* ---------- hunter rank: low stakes first, bigger stakes only after you prove discipline ---------- */
+const SYN_LV = [
+  {name: 'Scout', cap: 2, need: 30}, {name: 'Tracker', cap: 5, need: 40}, {name: 'Hunter', cap: 10, need: 60},
+  {name: 'Veteran', cap: 25, need: 80}, {name: 'Elephant Hunter', cap: 100, need: 0}];
+const RANK_WR = 53, RANK_DD = 25;     // win rate must beat break-even a little (Rise/Fall breaks even at ~52.6%), and the worst drop must stay under 25%
+function synClosed() {
+  const a = SYNA.trades.filter((t) => t.status !== 'open').map((t) => ({ts: t.t, pnl: t.pnl, stake: t.stake, over: !!t.over}))
+    .concat(SYNA.dv.filter((t) => t.status !== 'open').map((t) => ({ts: t.closed || t.t, pnl: t.pnl, stake: t.stake, over: !!t.over, mult: t.kind === 'mult', sl: !!t.sl})))
+    .concat(SYNA.mults.filter((m) => m.status === 'closed').map((m) => ({ts: m.closed || m.t, pnl: m.pnl - m.fee, stake: m.stake, over: !!m.over, mult: true, sl: !!m.sl})));
+  return a.sort((x, y) => x.ts - y.ts);
+}
+function rankStats(items) {
+  const mine = items.filter((x) => x.ts >= SYNA.rank.since && !x.over), n = mine.length, wins = mine.filter((x) => x.pnl > 0).length;
+  let cum = 0, peak = 0, dd = 0; mine.forEach((x) => { cum += x.pnl; peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum); });
+  return {n: n, wr: n ? 100 * wins / n : 0, net: cum, dd: 100 * dd / (SYNA.rank.base || SYN_START)};
+}
+function localDay(ts) { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+const SYN_CH = [
+  {t: 'Win 3 trades in a row today', f: (d) => { let r = 0, b = 0; d.forEach((x) => { r = x.pnl > 0 ? r + 1 : 0; b = Math.max(b, r); }); return [b, 3, b + ' in a row (best)']; }},
+  {t: 'Finish the day in profit after at least 5 trades', f: (d) => { const net = d.reduce((a, x) => a + x.pnl, 0); return [d.length >= 5 && net > 0 ? 1 : 0, 1, d.length + ' trades, ' + signed(net)]; }},
+  {t: 'Take 5 trades with a stake of $2 or less and finish level or better', f: (d) => { const l = d.filter((x) => x.stake <= 2), net = l.reduce((a, x) => a + x.pnl, 0); return [l.length >= 5 && net >= 0 ? 1 : 0, 1, l.length + ' small trades, ' + signed(net)]; }},
+  {t: 'Use a stop loss on 3 multiplier trades', f: (d) => { const m = d.filter((x) => x.mult), ok = m.filter((x) => x.sl).length; return [Math.min(ok, 3), 3, ok + ' with a stop loss']; }},
+  {t: 'Take 6 trades and never lose more than $5 in total', f: (d) => { let cum = 0, low = 0; d.forEach((x) => { cum += x.pnl; low = Math.min(low, cum); }); return [d.length >= 6 && low > -5 ? 1 : 0, 1, d.length + ' trades, worst point ' + signed(low)]; }}];
+let RANK_LAST = -1;
+function synRankCheck(items) {
+  const L = SYN_LV[SYNA.rank.lvl]; if (!L.need) return;
+  const st = rankStats(items);
+  if (st.n >= L.need && st.wr >= RANK_WR && st.net > 0 && st.dd <= RANK_DD) {
+    SYNA.rank = {lvl: SYNA.rank.lvl + 1, since: Date.now(), base: SYNA.cash}; synSave();
+    synEvent('win', 'RANK UP! ' + SYN_LV[SYNA.rank.lvl].name + ': stakes up to ' + usd(SYN_LV[SYNA.rank.lvl].cap));
+  }
+}
+function paintRank() {
+  const el = $('#synRank'); if (!el) return;
+  const items = synClosed(); synRankCheck(items);
+  const L = SYN_LV[SYNA.rank.lvl], st = rankStats(items), bar = (p) => '<div class="bar"><i style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div>';
+  let h = '<div class="row"><span><b>' + esc(L.name) + '</b><br><span class="dim">Stake limit ' + usd(L.cap) + ' · rank ' + (SYNA.rank.lvl + 1) + ' of ' + SYN_LV.length + '</span></span><span><button class="mini" data-syn="lock">' + (SYNA.lock ? 'Limit: on' : 'Limit: off') + '</button></span></div>';
+  if (L.need) {
+    const ok = (b) => b ? ' ✓' : '';
+    h += '<div class="dim">To reach ' + esc(SYN_LV[SYNA.rank.lvl + 1].name) + ' (stakes up to ' + usd(SYN_LV[SYNA.rank.lvl + 1].cap) + ') in this rank:</div>' +
+      '<div class="row"><span>Trades</span><span>' + st.n + ' of ' + L.need + ok(st.n >= L.need) + '</span></div>' + bar(100 * st.n / L.need) +
+      '<div class="row"><span>Win rate (need ' + RANK_WR + '% or more)</span><span>' + (st.n ? st.wr.toFixed(0) + '%' : '-') + ok(st.n && st.wr >= RANK_WR) + '</span></div>' +
+      '<div class="row"><span>Net result (must be above zero)</span><span class="' + cls(st.net) + '">' + signed(st.net) + ok(st.n && st.net > 0) + '</span></div>' +
+      '<div class="row"><span>Worst drop (stay under ' + RANK_DD + '%)</span><span>' + st.dd.toFixed(0) + '%' + ok(st.n && st.dd <= RANK_DD) + '</span></div>' +
+      '<div class="dim">Trades above your stake limit do not count' + (SYNA.lock ? '' : ' (the limit is off, so big stakes will not count towards your rank)') + '.</div>';
+  } else h += '<div class="dim">Top rank. Stakes up to ' + usd(L.cap) + '. Reaching it shows discipline on fake money, it does not show you can beat a random market.</div>';
+  // daily challenge
+  const today = localDay(Date.now()), day = Math.floor(Date.now() / 86400000), C = SYN_CH[day % SYN_CH.length], dayItems = items.filter((x) => localDay(x.ts) === today), r = C.f(dayItems), done = r[0] >= r[1];
+  if (done && !SYNA.hs.ch[today]) { SYNA.hs.ch[today] = 1; synSave(); synEvent('win', 'CHALLENGE DONE! ' + C.t); }
+  let streak = 0; for (let i = 0; i < 400; i++) { const d = localDay(Date.now() - i * 86400000); if (SYNA.hs.ch[d]) streak++; else if (i > 0) break; }
+  h += '<div class="evid"><b>Daily challenge' + (done ? ' ✓' : '') + '</b><div>' + esc(C.t) + '</div><div class="dim">' + esc(r[2]) + ' · challenge streak ' + streak + ' day' + (streak === 1 ? '' : 's') + '</div>' + bar(100 * Math.min(r[0], r[1]) / r[1]) + '</div>';
+  // high scores
+  let rn = 0, bestRun = 0, byDay = {}; items.forEach((x) => { rn = x.pnl > 0 ? rn + 1 : 0; bestRun = Math.max(bestRun, rn); const k = localDay(x.ts); byDay[k] = (byDay[k] || 0) + x.pnl; });
+  const bestDay = Object.keys(byDay).length ? Math.max.apply(null, Object.keys(byDay).map((k) => byDay[k])) : 0;
+  if (SYNA.cash > SYNA.hs.peak) { SYNA.hs.peak = SYNA.cash; synSave(); }
+  h += '<div class="evid"><b>High scores</b><div class="row"><span>Highest balance</span><span>' + usd(SYNA.hs.peak) + '</span></div><div class="row"><span>Longest win streak</span><span>' + bestRun + '</span></div><div class="row"><span>Best day</span><span class="' + cls(bestDay) + '">' + (items.length ? signed(bestDay) : '-') + '</span></div><div class="row"><span>Trades played</span><span>' + items.length + '</span></div></div>';
+  el.innerHTML = h;
 }
 function synBuy(side) {
   const s = SYN.sel, st = parseFloat($('#synStake').value), n = parseInt($('#synTicks').value, 10) || 5;
   if (!s || SYN.px[s] == null) { SYN.msg = 'Wait for a live price first.'; return; }
   if (!(st >= 1)) { SYN.msg = 'Stake must be at least $1.'; return; }
   if (st > SYNA.cash) { SYN.msg = 'Not enough fake balance. You have ' + usd(SYNA.cash) + '.'; return; }
+  if (SYNA.lock && st > synCap()) { SYN.msg = 'Your rank (' + SYN_LV[SYNA.rank.lvl].name + ') allows stakes up to ' + usd(synCap()) + '. Rank up to unlock bigger stakes.'; return; }
   SYNA.cash -= st;
   const pe = SYN.pay[synPayKey(s, side === 'rise' ? 'CALL' : 'PUT', st, n)], pm = pe && pe.payout && Date.now() - pe.at < 60000 ? pe.payout / pe.ask : SYN_PAYOUT;
-  SYNA.trades.unshift({id: Date.now(), sym: s, side: side, stake: st, n: n, pm: pm, entry: null, seen: 0, status: 'open', t: Date.now()});
+  SYNA.trades.unshift({id: Date.now(), sym: s, side: side, stake: st, n: n, pm: pm, over: st > synCap(), entry: null, seen: 0, status: 'open', t: Date.now()});
   SYNA.trades = SYNA.trades.slice(0, 300); synSave();
   SYN.msg = 'Bought ' + side.toUpperCase() + ' on ' + (SYN.names[s] || s) + ', ' + usd(st) + ' for ' + n + ' ticks. Entry is the next tick.';
 }
@@ -965,10 +1133,12 @@ function synCursor(ev) {
   clearTimeout(SYN.curTimer); SYN.curTimer = setTimeout(() => { SYN.cur = null; paintSyn(); }, 3000); paintSyn();
 }
 function paintSynForm() {
-  $('#synForm').innerHTML = '<div id="synPrice"></div><div id="synGameBox" hidden><canvas id="synGame" width="660" height="400" style="width:100%;height:auto;border-radius:12px;display:block"></canvas></div>' +
+  $('#synForm').innerHTML = '<div style="display:flex;gap:6px;margin-bottom:8px" id="synMoneyBtns"><button class="mini" style="flex:1" data-syn="money:app">App fake money</button><button class="mini" style="flex:1" data-syn="money:dv">Deriv demo</button></div>' +
+    '<div id="synDvBox" hidden><div id="synDvInfo"></div><label class="dim">Keep this much for the bots (dollars, 0 = no reserve)</label><input type="number" id="synReserve" value="0" min="0" step="10" inputmode="decimal"></div>' +
+    '<div id="synPrice"></div><div id="synGameBox" hidden><canvas id="synGame" width="660" height="400" style="width:100%;height:auto;border-radius:12px;display:block"></canvas></div>' +
     '<div style="display:flex;gap:6px;margin:8px 0" id="synCtl"><button class="mini" data-syn="v:line">Line</button><button class="mini" data-syn="v:candles">Candles</button><button class="mini" data-syn="v:game">Game</button><button class="mini" data-syn="veh" id="synVeh">Plane</button><button class="mini" data-syn="snd" id="synSnd">Sound off</button><span style="flex:1"></span><button class="mini" data-syn="r:30">30</button><button class="mini" data-syn="r:60">60</button><button class="mini" data-syn="r:120">120</button></div>' +
     '<div style="display:flex;gap:6px;margin:6px 0" id="synModes"><button class="mini" style="flex:1" data-syn="mode:rf">Rise / Fall</button><button class="mini" style="flex:1" data-syn="mode:mu">Multipliers</button></div>' +
-    '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal">' +
+    '<label class="dim">Stake (fake dollars)</label><input type="number" id="synStake" value="10" min="1" step="1" inputmode="decimal"><div id="synStk" style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">' + [1, 2, 5, 10, 25, 50, 100].map((x) => '<button class="mini" data-syn="stk:' + x + '">$' + x + '</button>').join('') + '</div>' +
     '<div id="synMuBox" hidden><label class="dim">Multiplier</label><select id="synMult" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;margin:6px 0 8px"></select>' +
     '<label class="dim">Stop loss in dollars (optional)</label><input type="number" id="synSL" placeholder="e.g. 5" min="0" step="1" inputmode="decimal">' +
     '<label class="dim">Take profit in dollars (optional)</label><input type="number" id="synTP" placeholder="e.g. 10" min="0" step="1" inputmode="decimal">' +
@@ -978,7 +1148,8 @@ function paintSynForm() {
     '<div class="dim" id="synPay" style="margin:6px 0"></div><div style="display:flex;gap:8px"><button class="act" style="flex:1" data-syn="rise">Rise</button><button class="act" style="flex:1" data-syn="fall">Fall</button></div></div>' +
     '<p class="dim" id="synMsg" style="margin:8px 0 0"></p>';
 }
-function paintSyn() {
+function paintSyn() { paintSyn0(); paintDvLists(); }
+function paintSyn0() {
   if (!$('#synList')) return;
   if (SYN.err && !SYN.ok) $('#synHead').innerHTML = '<p class="err">' + esc(SYN.err) + '</p>';
   else $('#synHead').innerHTML = '<div class="dim">' + (SYN.ok ? dot('g') + 'Live from Deriv' : dot('a') + 'Connecting…') + ' · ' + SYN.syms.length + ' markets</div>';
@@ -992,6 +1163,8 @@ function paintSyn() {
   const gb = $('#synGameBox'); if (gb) { gb.hidden = SYN.view !== 'game'; if (SYN.view === 'game') gameStart(); }
   const vb = $('#synVeh'); if (vb) { vb.textContent = SYN.vehicle === 'car' ? 'Car' : 'Plane'; vb.style.display = SYN.view === 'game' ? '' : 'none'; }
   const sb = $('#synSnd'); if (sb) { sb.textContent = SYN.sound ? 'Sound on' : 'Sound off'; sb.style.display = SYN.view === 'game' ? '' : 'none'; }
+  paintRank();
+  paintDv();
   synAskCf(SYN.sel);
   synAskPay();
   { const pe = $('#synPay'); if (pe && SYN.sel) { const st = parseFloat(($('#synStake') || {}).value) || 0, n = parseInt(($('#synTicks') || {}).value, 10) || 5, a = SYN.pay[synPayKey(SYN.sel, 'CALL', st, n)], b = SYN.pay[synPayKey(SYN.sel, 'PUT', st, n)], ok = (x) => x && x.payout && Date.now() - x.at < 60000;
@@ -1180,11 +1353,15 @@ $('#tab-synth').addEventListener('click', (ev) => {
   const row = ev.target.closest('[data-synsel]'); if (row) { SYN.sel = row.dataset.synsel; SYN.msg = ''; paintSyn(); return; }
   const b = ev.target.closest('button'); if (!b || !b.dataset.syn) return;
   const a = b.dataset.syn;
-  if (a === 'rise' || a === 'fall') synBuy(a);
-  else if (a === 'up' || a === 'down') multBuy(a);
+  if (a === 'rise' || a === 'fall') { if (SYN.money === 'dv') dvTrade('rf', a); else synBuy(a); }
+  else if (a === 'up' || a === 'down') { if (SYN.money === 'dv') dvTrade('mult', a); else multBuy(a); }
+  else if (a.indexOf('money:') === 0) { SYN.money = a.slice(6); try { localStorage.setItem('syn_money', SYN.money); } catch (e) {} SYN.msg = ''; if (SYN.money === 'dv') dvConnect(); }
+  else if (a.indexOf('dvclose:') === 0) dvSell(a.slice(8));
   else if (a.indexOf('mode:') === 0) { SYN.mode = a.slice(5); SYN.msg = ''; }
   else if (a.indexOf('close:') === 0) { const m = SYNA.mults.find((x) => String(x.id) === a.slice(6)); if (m && m.status === 'open' && SYN.px[m.sym] != null) { multClose(m, SYN.px[m.sym], 'closed by you'); SYN.msg = 'Closed at ' + synFmt(m.sym, SYN.px[m.sym]) + ', result ' + signed(m.pnl - m.fee) + ' after the fee.'; } }
   else if (a === 'snd') synAudio(!SYN.sound);
+  else if (a.indexOf('stk:') === 0) { $('#synStake').value = a.slice(4); }
+  else if (a === 'lock') { SYNA.lock = !SYNA.lock; synSave(); }
   else if (a === 'veh') SYN.vehicle = SYN.vehicle === 'car' ? 'plane' : 'car';
   else if (a.indexOf('v:') === 0) SYN.view = a.slice(2);
   else if (a.indexOf('r:') === 0) SYN.range = +a.slice(2);
