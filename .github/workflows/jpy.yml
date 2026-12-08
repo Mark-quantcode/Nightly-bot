@@ -1,19 +1,18 @@
-name: demo-variants
+name: usdjpy-demo
 
 # DEMO account only. The script itself refuses anything that is not a demo connection.
 on:
   schedule:
-    # Each entry time has three early starts, because GitHub often starts jobs 1 to 2.5 hours late. A job that starts early waits.
-    - cron: "30 4 * * 1-5"    # entry 07:00 UTC (London open)
-    - cron: "30 5 * * 1-5"
-    - cron: "40 6 * * 1-5"
-    - cron: "30 10 * * 1-5"   # entry 13:00 UTC (New York open)
-    - cron: "30 11 * * 1-5"
-    - cron: "40 12 * * 1-5"
-    - cron: "30 16 * * 1-4"   # entry 19:00 UTC (Mon-Thu only, a 4h trade on Friday would run past the market close)
-    - cron: "30 17 * * 1-4"
+    # GitHub often starts scheduled jobs 1 to 2.5 hours late. So the trade job starts EARLY (several times) and simply waits
+    # until 19:00 UTC (22:00 Nairobi). The first one to start waits and trades. Later ones see "Already traded".
+    # Monday to Thursday only: a Friday 4h contract expires after the market closes and Deriv rejects it.
+    - cron: "30 14 * * 1-4"
+    - cron: "30 15 * * 1-4"
+    - cron: "30 16 * * 1-4"
+    - cron: "45 17 * * 1-4"
+    - cron: "15 18 * * 1-4"
     - cron: "40 18 * * 1-4"
-    - cron: "30 3 * * 1-6"    # settle: fills in results at 06:30 Nairobi
+    - cron: "30 3 * * 2-6"    # settle: fills in the results at 06:30 Nairobi (may start late, that is fine)
   workflow_dispatch:
     inputs:
       command:
@@ -27,13 +26,13 @@ permissions:
   issues: write
 
 concurrency:
-  group: demo-variants
+  group: usdjpy-demo
   cancel-in-progress: false
 
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,7 +44,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "c=${{ inputs.command }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event.schedule }}" = "30 3 * * 1-6" ]; then
+          elif [ "${{ github.event.schedule }}" = "30 3 * * 2-6" ]; then
             echo "c=settle" >> "$GITHUB_OUTPUT"
           else
             echo "c=trade" >> "$GITHUB_OUTPUT"
@@ -59,14 +58,14 @@ jobs:
           printf 'DERIV_APP_ID=%s\nDERIV_TOKEN=%s\n' "$DERIV_APP_ID" "$DERIV_TOKEN" > ~/.deriv_env
       - name: Run
         env:
-          TRADES_FILE: docs/data/variants_trades.csv
+          TRADES_FILE: docs/data/jpy_trades.csv
           CMD: ${{ steps.cmd.outputs.c }}
         run: |
           set +e
-          python bot/variants_bot.py "$CMD" 2>&1 | tee run.log
+          python bot/jpy_bot.py "$CMD" 2>&1 | tee run.log
           rc=${PIPESTATUS[0]}
-          # "nothing due" and already-traded are normal skips, not failures
-          if [ "$rc" -ne 0 ] && grep -qE "Nothing due" run.log; then exit 0; fi
+          # weekend, too late and already-traded are normal skips, not failures
+          if [ "$rc" -ne 0 ] && grep -qE "Already traded|Weekend|too late" run.log; then exit 0; fi
           exit $rc
       - name: Save results back to the repo
         if: always()
@@ -77,7 +76,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "nothing to save"
           else
-            git commit -m "demo variants $(date -u +'%Y-%m-%d %H:%M') UTC"
+            git commit -m "usdjpy demo $(date -u +'%Y-%m-%d %H:%M') UTC"
             git pull --rebase
             git push
           fi
@@ -86,7 +85,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          t="Alert: demo-variants failed"
+          t="Alert: usdjpy-demo failed"
           if [ -z "$(gh issue list --state open --search "$t in:title" --json number -q '.[0].number')" ]; then
             gh issue create --title "$t" --body "A run failed. Open the run to see why: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           fi
