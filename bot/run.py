@@ -27,7 +27,8 @@ INTERVAL = "1h"
 CANDLES = 500            # history downloaded each run (max 1000)
 START_BALANCE = 1000.0   # paper dollars per strategy+symbol account
 RISK_PER_TRADE = 0.01    # risk 1% of the account per trade
-FEE = 0.001              # 0.1% per side (fees + slippage guess)
+FEE = 0.001              # 0.1% per side trading fee
+SLIP = 0.0005            # 0.05% slippage per side: you always fill a little worse than the quoted price
 MAX_HOLD_BARS = 48       # close a trade after 48 hours if SL/TP not hit
 NAIROBI = timezone(timedelta(hours=3))
 HOUR_MS = 3600 * 1000
@@ -193,10 +194,11 @@ def simulate(cd, ind, strat_fn, start, pos, bal, key):
             elif pos["bars"] >= MAX_HOLD_BARS:
                 exit_px, reason = k["c"], "time"
             if exit_px is not None:
-                pnl = (exit_px - pos["entry"]) * pos["qty"] * d - FEE * (pos["entry"] + exit_px) * pos["qty"]
+                fill = exit_px * (1 - d * SLIP)          # exit fills slightly worse than the quote
+                pnl = (fill - pos["entry"]) * pos["qty"] * d - FEE * (pos["entry"] + fill) * pos["qty"]
                 bal += pnl
                 trades.append({"key": key, "side": pos["side"], "entry_ts": pos["entry_ts"], "exit_ts": k["ts"],
-                               "entry": round(pos["entry"], 4), "exit": round(exit_px, 4),
+                               "entry": round(pos["entry"], 4), "exit": round(fill, 4),
                                "reason": reason, "pnl": round(pnl, 2), "balance": round(bal, 2)})
                 pos = None
         if pos is None:
@@ -204,12 +206,30 @@ def simulate(cd, ind, strat_fn, start, pos, bal, key):
             if sig:
                 side, sl_d, tp_d = sig
                 if sl_d > 0 and bal > 0:
-                    entry = k["c"]
-                    qty = min(bal * RISK_PER_TRADE / sl_d, bal / entry)   # no leverage
                     d = 1 if side == "long" else -1
+                    entry = k["c"] * (1 + d * SLIP)      # entry fills slightly worse than the quote
+                    qty = min(bal * RISK_PER_TRADE / sl_d, bal / entry)   # no leverage
                     pos = {"side": side, "entry": entry, "entry_ts": k["ts"], "qty": qty,
                            "sl": entry - d * sl_d, "tp": entry + d * tp_d, "bars": 0}
     return trades, pos, bal
+
+
+def streak(trades):
+    best = cur = 0
+    for t in trades:
+        cur = cur + 1 if t["pnl"] <= 0 else 0
+        best = max(best, cur)
+    return best
+
+
+def max_drawdown(values):
+    """Biggest fall from a peak, in percent (a positive number)."""
+    peak, worst = None, 0.0
+    for v in values:
+        peak = v if peak is None else max(peak, v)
+        if peak:
+            worst = max(worst, (peak - v) / peak * 100)
+    return round(worst, 2)
 
 
 def stats(trades):
@@ -220,7 +240,9 @@ def stats(trades):
     return {"trades": n, "wins": len(wins),
             "win_rate": round(100 * len(wins) / n, 1) if n else None,
             "profit_factor": round(gp / gl, 2) if gl else (None if not gp else 99.0),
-            "net": round(gp - gl, 2)}
+            "net": round(gp - gl, 2),
+            "avg_pnl": round((gp - gl) / n, 2) if n else None,
+            "losing_streak": streak(trades)}
 
 
 # ---------------- main ----------------
@@ -242,7 +264,7 @@ def main():
     state = json.load(open(STATE_F)) if os.path.exists(STATE_F) else {
         "started": iso(int(now.timestamp() * 1000)), "last_ts": {}, "pos": {}, "bal": {}, "trades": [], "runs": []}
 
-    new_trades, backtest, marks, errors = [], {}, {}, []
+    new_trades, backtest, marks, errors, held = [], {}, {}, [], {}
     for sym in SYMBOLS:
         try:
             cd = fake_candles(sym, args.shift) if args.offline else fetch_candles(sym)
@@ -251,6 +273,7 @@ def main():
             continue
         ind = indicators(cd)
         marks[sym] = cd[-1]["c"]
+        held[sym] = cd
         for sid, (_, fn) in STRATEGIES.items():
             key = f"{sid}|{sym}"
             # reference backtest over the downloaded history (fresh account, same rules)
@@ -271,6 +294,15 @@ def main():
             new_trades += tr
 
     state["trades"] = (state["trades"] + new_trades)[-1000:]
+
+    # buy-and-hold yardstick: what simply holding each coin did since the bot started
+    started_ms = int(datetime.strptime(state["started"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp() * 1000)
+    state.setdefault("hold_start", {})
+    for sym, cd0 in held.items():
+        if sym not in state["hold_start"]:
+            first = next((k for k in cd0 if k["ts"] >= started_ms), cd0[-1])
+            state["hold_start"][sym] = first["c"]
+    hold = {sym: round(100 * (marks[sym] / state["hold_start"][sym] - 1), 2) for sym in marks if sym in state["hold_start"]}
 
     # per-account summary
     accounts, total_eq = {}, 0.0
@@ -295,13 +327,19 @@ def main():
            "new_pnl": round(sum(t["pnl"] for t in new_trades), 2),
            "open": sum(1 for a in accounts.values() if a["open"]), "errors": errors}
     state["runs"] = (state["runs"] + [run])[-300:]
+    risk = {"max_drawdown_pct": max_drawdown([start_total] + [r["equity"] for r in state["runs"]]),
+            "total_trades": len(state["trades"]),
+            "worst_losing_streak": max([a["losing_streak"] for a in accounts.values()] or [0]),
+            "avg_pnl_per_trade": round(sum(t["pnl"] for t in state["trades"]) / len(state["trades"]), 2) if state["trades"] else None,
+            "hold_pct": hold,
+            "hold_avg_pct": round(sum(hold.values()) / len(hold), 2) if hold else None}
 
     report = {"updated": run["ts"], "started": state["started"], "paper_only": True,
               "start_equity": start_total, "equity": run["equity"],
               "return_pct": round(100 * (total_eq / start_total - 1), 2),
               "settings": {"symbols": SYMBOLS, "interval": INTERVAL, "risk_per_trade_pct": RISK_PER_TRADE * 100,
-                           "fee_pct_per_side": FEE * 100, "max_hold_hours": MAX_HOLD_BARS},
-              "last_run": run, "runs": state["runs"], "accounts": accounts,
+                           "fee_pct_per_side": FEE * 100, "slippage_pct_per_side": SLIP * 100, "max_hold_hours": MAX_HOLD_BARS},
+              "last_run": run, "runs": state["runs"], "accounts": accounts, "risk": risk,
               "trades": state["trades"][-60:], "backtest": backtest}
 
     json.dump(state, open(STATE_F, "w"), separators=(",", ":"))

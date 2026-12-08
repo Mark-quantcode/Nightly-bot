@@ -1,5 +1,5 @@
 """
-jpy_bot.py - DEMO ONLY. Places one USDJPY Fall (PUT) 4-hour contract at 19:00 UTC on weekdays.
+jpy_bot.py - DEMO ONLY. Places one USDJPY Fall (PUT) 4-hour contract at 19:00 UTC, Monday to Thursday.
   python jpy_bot.py test     -> connect to demo, show price/payout, buy nothing
   python jpy_bot.py trade    -> wait until 19:00 UTC, buy one demo contract, log it
   python jpy_bot.py settle   -> fill in results of past contracts and print a summary
@@ -114,8 +114,10 @@ def do_test():
 
 def do_trade():
     now = datetime.now(timezone.utc)
-    if now.weekday() >= 5:
-        sys.exit("Weekend - no trade.")
+    if now.weekday() >= 4:
+        # Friday 19:00 UTC + 4h expires after the forex market closes, and Deriv rejects it
+        # ("Contract must expire during trading hours"). So Friday and the weekend are skipped on purpose.
+        sys.exit("Weekend or Friday - no trade (a 4h contract from 19:00 UTC would expire after the market closes).")
     target = now.replace(hour=ENTRY_HOUR_UTC, minute=0, second=2, microsecond=0)
     if now > target.replace(minute=5):
         sys.exit("Past 19:05 UTC today - too late, skipping.")

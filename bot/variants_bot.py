@@ -29,7 +29,7 @@ VARIANTS = {
     "fall_jpy_07":  ("USDJPY Fall 4h @07:00 UTC (London open)",               "frxUSDJPY", "PUT",   7, 4, (0, 1, 2, 3, 4)),
     "fall_eur_19":  ("EURUSD Fall 4h @19:00 UTC (different pair)",            "frxEURUSD", "PUT",  19, 4, (0, 1, 2, 3)),
 }
-EARLY = timedelta(minutes=25)   # start waiting up to 25 min before the entry time
+EARLY = timedelta(hours=3)      # a job that starts up to 3 hours before an entry time just waits for it (GitHub starts jobs late)
 LATE = timedelta(minutes=5)     # still allowed up to 5 min after it
 
 
