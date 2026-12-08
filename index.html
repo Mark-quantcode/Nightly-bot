@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nightly Bot</title>
+<title>Sky Rush</title>
 <meta name="theme-color" content="#0f172a">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="game-192.png">
+<link rel="apple-touch-icon" href="game-192.png">
 <style>
   :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --dim:#94a3b8; --up:#34d399; --down:#f87171; --acc:#38bdf8; }
   * { box-sizing:border-box; }
@@ -56,7 +56,7 @@
 </style>
 </head>
 <body>
-<div class="top"><h1>Nightly Bot <span class="dim">· paper trading</span></h1><button id="refresh">Refresh</button></div>
+<div class="top"><h1>Sky Rush <span class="dim">· fly &amp; play</span></h1><button id="refresh">Refresh</button></div>
 <nav class="tabs"><button data-tab="markets" class="on">Markets</button><button data-tab="practice">Practice</button><button data-tab="synth">Synth</button><button data-tab="accounts">Accounts</button><button data-tab="bot">Bot</button><button data-tab="learn">Learn</button></nav>
 <section id="tab-markets">
 <h2>Live prices <span class="dim" id="liveStatus"></span></h2>
@@ -1096,7 +1096,7 @@ function synZoom(f) { SYN.range = Math.max(15, Math.min(600, Math.round(SYN.rang
   }, { passive: false });
   document.addEventListener('touchend', () => { d0 = 0; }, { passive: true });
   document.addEventListener('wheel', (e) => { if (e.target.closest && e.target.closest(sel)) { e.preventDefault(); synZoom(e.deltaY > 0 ? 1.15 : 0.87); } }, { passive: false });
-  const st = document.createElement('style'); st.textContent = '#synPrice,#synGameBox,#gmCanvas{touch-action:pan-y}#gmCanvas{touch-action:none}@media (orientation:landscape) and (max-height:600px){#gm{overflow-y:auto}#gm>*{margin-left:60vw !important}#gm>div:nth-child(2){position:fixed !important;left:0;top:0;width:60vw;height:100vh;margin:0 !important;padding:6px !important;box-sizing:border-box;z-index:1}#gmCanvas{width:100% !important;height:100% !important}#gm>div:first-child{flex-wrap:wrap;gap:4px !important;padding:6px 8px !important}#gm #gmName{min-width:0 !important;font-size:12px !important}#gm .mini{padding:5px 8px !important;font-size:12px !important}#gm>div:last-child{padding:6px 10px 10px !important}#gm>div:nth-last-child(2){padding-bottom:70px !important}}'; document.head.appendChild(st);
+  const st = document.createElement('style'); st.textContent = '#synPrice,#synGameBox,#gmCanvas{touch-action:pan-y}#gmCanvas{touch-action:none}#gm button{transition:transform .08s}#gm button:active{transform:scale(.93)}@media (orientation:landscape) and (max-height:600px){#gm{overflow-y:auto}#gm>*{margin-left:60vw !important}#gm>div:nth-child(2){position:fixed !important;left:0;top:0;width:60vw;height:100vh;margin:0 !important;padding:6px !important;box-sizing:border-box;z-index:1}#gmCanvas{width:100% !important;height:100% !important}#gm>div:first-child{flex-wrap:wrap;gap:4px !important;padding:6px 8px !important}#gm #gmName{min-width:0 !important;font-size:12px !important}#gm .mini{padding:5px 8px !important;font-size:12px !important}#gm>div:last-child{padding:6px 10px 10px !important}#gm>div:nth-last-child(2){padding-bottom:70px !important}}'; document.head.appendChild(st);
 })();
 function synChart(sym) {
   const all = SYN.hist[sym] || [];
@@ -1274,7 +1274,16 @@ function synRsi(v, n) {
   return g + l === 0 ? 50 : (100 * g) / (g + l);
 }
 const GM_WORLDS = ['Ember Canyon', 'Frost Ridge', 'Neon Dunes', 'Jade Valley', 'Storm Peak', 'Coral Reef', 'Sky Harbor', 'Crimson Mesa', 'Lunar Flats', 'Thunder Bay', 'Golden Isles', 'Shadow Pass', 'Aurora Rim', 'Dragon Spine', 'Mist Hollow', 'Solar Gate'];
-function gmWorld(s) { let h = 0; String(s || '').split('').forEach((ch) => { h = (h * 31 + ch.charCodeAt(0)) % 9973; }); return '🌍 ' + GM_WORLDS[h % GM_WORLDS.length]; }
+function gmHash(s) { let h = 0; String(s || '').split('').forEach((ch) => { h = (h * 31 + ch.charCodeAt(0)) % 9973; }); return h; }
+function gmWorld(s) { return '🌍 ' + GM_WORLDS[gmHash(s) % GM_WORLDS.length]; }
+const GM_THEMES = [{sky: ['#0b1d3a', '#1f4e79'], hill: ['#3a7d44', '#0d2b1a'], orb: '#e2e8f0'}, {sky: ['#2b1055', '#ff7e5f'], hill: ['#5b8c3a', '#1b2e12'], orb: '#ffd27f'}, {sky: ['#06141f', '#0f5c5c'], hill: ['#2f855a', '#0a2a22'], orb: '#a7f3d0'}, {sky: ['#3b1f4a', '#f2a65a'], hill: ['#b5651d', '#3a1f0b'], orb: '#fde68a'}, {sky: ['#05010f', '#3b1f6e'], hill: ['#6b46c1', '#1a0b3a'], orb: '#f0abfc'}];
+function gmRideLoad() { try { const v = localStorage.getItem('gm_veh'); if (v && VEHS.some((x) => x.id === v)) SYN.vehicle = v; } catch (e) {} }
+function gmRides() {   // hangar chips: unlocked by level
+  const L = gmLevel((SYNA.hs && SYNA.hs.score) || 0).lv;
+  $('#gmRides').innerHTML = VEHS.map((v) => { const open = L >= v.lv, on = SYN.vehicle === v.id; return '<button data-gm="ride:' + v.id + '" style="padding:8px 10px;border-radius:12px;border:2px solid ' + (on ? '#fde047' : '#334155') + ';background:' + (on ? '#422006' : '#111c2b') + ';color:#e6edf3;font-weight:700;opacity:' + (open ? 1 : 0.55) + '">' + (open ? v.emoji + ' ' + v.name : '🔒 Lv ' + v.lv) + '</button>'; }).join('');
+}
+const GM_RANKS = ['Rookie', 'Pilot', 'Ace', 'Captain', 'Commander', 'Legend'];
+function gmLevel(score) { const lv = Math.floor(Math.pow(Math.max(0, score) / 100, 2 / 3)) + 1, lo = 100 * Math.pow(lv - 1, 1.5), hi = 100 * Math.pow(lv, 1.5); return {lv: lv, name: GM_RANKS[Math.min(GM_RANKS.length - 1, Math.floor((lv - 1) / 2))], pct: 100 * (score - lo) / (hi - lo)}; }
 function gmSkin(t) {   // wording for game mode: coins, bets and worlds instead of money and markets
   return String(t == null ? '' : t).replace(/([+-]?)\$(\d+(?:\.\d+)?)/g, (m, sg, n) => sg + (+n) + ' 🪙').replace(/Deriv demo|Deriv/gi, 'Game').replace(/stake/gi, 'bet').replace(/fake money|fake/gi, 'coins').replace(/Overbought|Oversold/gi, '').replace(/[.:]\s*$/, (x) => x).replace(/\s+\./g, '.');
 }
@@ -1301,6 +1310,35 @@ function drawPlane(c, x, y, ang, spin, boost, speed) {
   c.save(); c.translate(27, 0); c.scale(0.35 + 0.65 * Math.abs(Math.cos(spin)), 1); c.fillStyle = '#cbd5e1'; c.fillRect(-1.5, -13, 3, 26); c.restore();   // propeller
   c.restore();
 }
+const VEHS = [
+  {id: 'plane', name: 'Sky Cub', emoji: '✈️', lv: 1, dy: 26}, {id: 'car', name: 'Dune Buggy', emoji: '🚙', lv: 1, dy: 12},
+  {id: 'jet', name: 'Falcon Jet', emoji: '🛩️', lv: 3, dy: 22}, {id: 'rocket', name: 'Star Rocket', emoji: '🚀', lv: 5, dy: 20}, {id: 'ufo', name: 'Cosmic Saucer', emoji: '🛸', lv: 7, dy: 28}];
+function vehDy(id) { const v = VEHS.find((x) => x.id === id); return v ? v.dy : 26; }
+function flameOf(c, bx, by, boost, speed, big) { if (boost > 0.05 || speed > 0.6) { const L = (big ? 24 : 14) + 44 * Math.max(boost, speed - 0.4) + Math.random() * 7, g = c.createLinearGradient(bx, 0, bx - L, 0); g.addColorStop(0, '#fff7ae'); g.addColorStop(0.4, '#ffb020'); g.addColorStop(1, 'rgba(255,80,0,0)'); c.fillStyle = g; c.beginPath(); c.moveTo(bx, by - 5); c.lineTo(bx - L, by); c.lineTo(bx, by + 5); c.fill(); } }
+function drawJet(c, x, y, ang, spin, boost, speed) {
+  c.save(); c.translate(x, y); c.rotate(ang); flameOf(c, -26, 0, boost, speed, true);
+  c.fillStyle = '#475569'; c.beginPath(); c.moveTo(34, 0); c.quadraticCurveTo(10, -9, -26, -6); c.lineTo(-26, 6); c.quadraticCurveTo(10, 9, 34, 0); c.fill();
+  c.fillStyle = '#94a3b8'; c.beginPath(); c.moveTo(6, 3); c.lineTo(-18, 24); c.lineTo(-24, 24); c.lineTo(-14, 3); c.fill();
+  c.fillStyle = '#64748b'; c.beginPath(); c.moveTo(-18, -4); c.lineTo(-30, -17); c.lineTo(-24, -4); c.fill();
+  c.fillStyle = '#ef4444'; c.fillRect(-12, -2, 22, 3); c.fillStyle = '#7dd3fc'; c.beginPath(); c.ellipse(12, -3, 8, 3.5, 0, 0, 7); c.fill();
+  c.restore();
+}
+function drawRocket(c, x, y, ang, spin, boost, speed) {
+  c.save(); c.translate(x, y); c.rotate(ang); flameOf(c, -28, 0, Math.max(boost, 0.3), Math.max(speed, 0.7), true);
+  c.fillStyle = '#ef4444'; c.beginPath(); c.moveTo(-22, -9); c.lineTo(-34, -22); c.lineTo(-10, -9); c.fill(); c.beginPath(); c.moveTo(-22, 9); c.lineTo(-34, 22); c.lineTo(-10, 9); c.fill();
+  c.fillStyle = '#f1f5f9'; c.beginPath(); c.moveTo(-28, -9); c.lineTo(14, -9); c.lineTo(14, 9); c.lineTo(-28, 9); c.fill();
+  c.fillStyle = '#ef4444'; c.beginPath(); c.moveTo(14, -9); c.quadraticCurveTo(36, -6, 38, 0); c.quadraticCurveTo(36, 6, 14, 9); c.fill();
+  c.fillStyle = '#38bdf8'; c.beginPath(); c.arc(0, 0, 5, 0, 7); c.fill(); c.strokeStyle = '#94a3b8'; c.lineWidth = 2; c.stroke();
+  c.restore();
+}
+function drawUfo(c, x, y, ang, spin, boost, speed, t) {
+  c.save(); c.translate(x, y); c.rotate(ang * 0.4);
+  const gl = c.createRadialGradient(0, 14, 2, 0, 18, 34 + 14 * Math.max(boost, speed)); gl.addColorStop(0, 'rgba(134,239,172,.5)'); gl.addColorStop(1, 'rgba(134,239,172,0)'); c.fillStyle = gl; c.beginPath(); c.moveTo(-16, 8); c.lineTo(-30, 46); c.lineTo(30, 46); c.lineTo(16, 8); c.fill();
+  c.fillStyle = 'rgba(125,211,252,.85)'; c.beginPath(); c.ellipse(0, -6, 13, 12, 0, Math.PI, 0); c.fill();
+  c.fillStyle = '#94a3b8'; c.beginPath(); c.ellipse(0, 2, 30, 9, 0, 0, 7); c.fill(); c.fillStyle = '#cbd5e1'; c.beginPath(); c.ellipse(0, 0, 30, 7, 0, Math.PI, 0); c.fill();
+  for (let i = -2; i <= 2; i++) { c.fillStyle = ((Math.floor((t || 0) / 200) + i) % 2) ? '#fde047' : '#f472b6'; c.beginPath(); c.arc(i * 10, 3, 2.5, 0, 7); c.fill(); }
+  c.restore();
+}
 function drawCar(c, x, y, ang, spin, boost, speed) {
   c.save(); c.translate(x, y); c.rotate(ang);
   if (boost > 0.05 || speed > 0.6) {
@@ -1317,7 +1355,9 @@ function drawCar(c, x, y, ang, spin, boost, speed) {
 function gameDraw(c, W, H, o) {
   const v = o.vals, n = v.length, info = o.info, speed = info.rsi / 100, ev = o.event, age = ev ? ev.age : 99999, crashing = ev && ev.type === 'crash' && age < 1200;
   c.save(); if (ev && ev.type === 'crash' && age < 600) c.translate((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12);
-  const sky = c.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#0b1d3a'); sky.addColorStop(1, '#1f4e79'); c.fillStyle = sky; c.fillRect(0, 0, W, H);
+  const th = o.skin ? GM_THEMES[gmHash(SYN.sel) % GM_THEMES.length] : GM_THEMES[0];
+  const sky = c.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, th.sky[0]); sky.addColorStop(1, th.sky[1]); c.fillStyle = sky; c.fillRect(0, 0, W, H);
+  if (o.skin) { const sx0 = W * 0.18, sy0 = 66, rg = c.createRadialGradient(sx0, sy0, 4, sx0, sy0, 60); rg.addColorStop(0, th.orb); rg.addColorStop(1, 'rgba(255,255,255,0)'); c.globalAlpha = .75; c.fillStyle = rg; c.beginPath(); c.arc(sx0, sy0, 60, 0, 7); c.fill(); c.globalAlpha = 1; c.fillStyle = th.orb; c.beginPath(); c.arc(sx0, sy0, 15, 0, 7); c.fill(); }
   c.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 0; i < 28; i++) { const sx = (((i * 97) % W) - o.cloud * 0.15 + W * 4) % W, sy = (i * 53) % (H * 0.5); c.fillRect(sx, sy, 2, 2); }   // stars
   c.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 6; i++) { const cx = (((i * 211) % (W + 160)) - o.cloud * (0.6 + (i % 3) * 0.4) + (W + 160) * 10) % (W + 160) - 80, cy = 60 + ((i * 67) % 120); c.beginPath(); c.ellipse(cx, cy, 46, 12, 0, 0, 7); c.ellipse(cx + 24, cy - 6, 30, 11, 0, 0, 7); c.fill(); }   // clouds
   let mn = Math.min(...v), mx = Math.max(...v); (o.marks || []).forEach((m) => { mn = Math.min(mn, m.p); mx = Math.max(mx, m.p); });
@@ -1326,7 +1366,7 @@ function gameDraw(c, W, H, o) {
   if (o.skin) {                                                                       // scenery instead of a price line: mountains, rolling hills, trees and coins
     [[0.5, '#17304d', 0.15, 70, 26], [0.62, '#1b4a4a', 0.35, 46, 16]].forEach((L) => { c.beginPath(); c.moveTo(0, H); for (let x = 0; x <= W; x += 12) c.lineTo(x, H * L[0] + Math.sin((x + o.cloud * L[2]) / L[3]) * L[4] + Math.sin((x + o.cloud * L[2]) / (L[3] / 3)) * 6); c.lineTo(W, H); c.closePath(); c.fillStyle = L[1]; c.fill(); });
     c.beginPath(); c.moveTo(0, H); c.lineTo(0, Y(v[0])); for (let i = 1; i < n; i++) { const mx2 = (X(i - 1) + X(i)) / 2, my2 = (Y(v[i - 1]) + Y(v[i])) / 2; c.quadraticCurveTo(X(i - 1), Y(v[i - 1]), mx2, my2); } c.lineTo(xh, Y(v[n - 1])); c.lineTo(xh, H); c.closePath();
-    const gr2 = c.createLinearGradient(0, top, 0, H); gr2.addColorStop(0, '#3a7d44'); gr2.addColorStop(1, '#0d2b1a'); c.fillStyle = gr2; c.fill();
+    const gr2 = c.createLinearGradient(0, top, 0, H); gr2.addColorStop(0, th.hill[0]); gr2.addColorStop(1, th.hill[1]); c.fillStyle = gr2; c.fill();
     for (let i = 2; i < n - 1; i += 4) { const tx = X(i), ty = Y(v[i]) + 3; c.fillStyle = '#14532d'; c.beginPath(); c.moveTo(tx, ty - 22); c.lineTo(tx - 8, ty); c.lineTo(tx + 8, ty); c.closePath(); c.fill(); c.fillStyle = '#7c4a21'; c.fillRect(tx - 1.5, ty, 3, 5); }
     for (let i = 1; i < n - 2; i += 3) { const px = X(i), py = Y(v[i]) - 34 + Math.sin(o.t / 260 + i) * 3, sq = Math.abs(Math.cos(o.t / 420 + i)); c.fillStyle = '#fbbf24'; c.beginPath(); c.ellipse(px, py, 3 + 6 * sq, 8, 0, 0, 7); c.fill(); c.strokeStyle = '#b45309'; c.lineWidth = 1.5; c.stroke(); }
   } else {
@@ -1339,10 +1379,15 @@ function gameDraw(c, W, H, o) {
   const target = Y(v[n - 1]); o.state.dispY = o.state.dispY == null ? target : o.state.dispY + (target - o.state.dispY) * 0.18;
   const k = Math.max(3, n - 5), ang = Math.max(-0.6, Math.min(0.6, Math.atan2(Y(v[n - 1]) - Y(v[k]), X(n - 1) - X(k)) * 1.4));
   const hover = info.dir === 'flat' ? Math.sin(o.t / 400) * 3 : 0;
-  if (crashing) { /* vehicle is wrecked for a moment */ } else if (o.vehicle === 'car') drawCar(c, xh, o.state.dispY, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0 : speed);
+  const vdy = vehDy(o.vehicle);
+  if (o.skin && !crashing) { const tr = (o.state.trail = o.state.trail || []); tr.push({x: xh - 24, y: o.state.dispY - vdy + hover, a: 1}); if (tr.length > 40) tr.shift(); tr.forEach((p) => { p.x -= 2.4; p.a -= 0.025; if (p.a > 0) { c.fillStyle = 'rgba(255,255,255,' + (p.a * 0.3).toFixed(2) + ')'; c.beginPath(); c.arc(p.x, p.y, 3 + (1 - p.a) * 7, 0, 7); c.fill(); } }); }
+  if (crashing) { /* vehicle is wrecked for a moment */ } else if (o.vehicle === 'jet') drawJet(c, xh, o.state.dispY - vdy + hover, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0.2 : speed);
+  else if (o.vehicle === 'rocket') drawRocket(c, xh, o.state.dispY - vdy + hover, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0.2 : speed);
+  else if (o.vehicle === 'ufo') drawUfo(c, xh, o.state.dispY - vdy + hover, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0.2 : speed, o.t);
+  else if (o.vehicle === 'car') drawCar(c, xh, o.state.dispY, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0 : speed);
   else if (!crashing) drawPlane(c, xh, o.state.dispY - 26 + hover, ang, o.spin, o.state.boost, info.dir === 'flat' ? 0.2 : speed);
   if (ev && age < 2200) {                                                           // crash explosion or landing confetti
-    const a = age / 2200, ex = xh, ey = o.state.dispY - (o.vehicle === 'car' ? 12 : 26);
+    const a = age / 2200, ex = xh, ey = o.state.dispY - vehDy(o.vehicle);
     if (ev.type === 'crash') {
       for (let i = 0; i < 24; i++) { const an = i * 2.4, d = a * (40 + (i % 5) * 28); c.globalAlpha = Math.max(0, 1 - a); c.fillStyle = i % 3 ? '#fb923c' : '#fde047'; c.beginPath(); c.arc(ex + Math.cos(an) * d, ey + Math.sin(an) * d, 8 * (1 - a) + 2, 0, 7); c.fill(); }
       c.globalAlpha = 1; c.fillStyle = 'rgba(239,68,68,' + (0.3 * (1 - a)).toFixed(2) + ')'; c.fillRect(0, 0, W, H);
@@ -1352,6 +1397,13 @@ function gameDraw(c, W, H, o) {
     }
     c.globalAlpha = Math.max(0, 1 - a * a); c.textAlign = 'center'; c.font = '800 38px sans-serif'; c.lineWidth = 6; c.strokeStyle = 'rgba(0,0,0,.6)'; c.strokeText(o.skin ? gmSkin(ev.msg) : ev.msg, W / 2, H / 2 - 20);
     c.fillStyle = ev.type === 'win' ? '#34d399' : ev.type === 'crash' ? '#f87171' : '#fbbf24'; c.fillText(o.skin ? gmSkin(ev.msg) : ev.msg, W / 2, H / 2 - 20); c.textAlign = 'left'; c.globalAlpha = 1;
+  }
+  if (o.skin) {
+    const ot = SYNA.trades.find((t) => t.status === 'open' && t.sym === SYN.sel && t.entry != null), vy = o.state.dispY - vehDy(o.vehicle);
+    if (ot && !crashing) { const p = Math.min(1, ot.seen / ot.n); c.lineWidth = 5; c.strokeStyle = 'rgba(255,255,255,.2)'; c.beginPath(); c.arc(xh, vy, 38, 0, 7); c.stroke(); c.strokeStyle = ot.side === 'rise' ? '#34d399' : '#f87171'; c.beginPath(); c.arc(xh, vy, 38, -Math.PI / 2, -Math.PI / 2 + p * 6.2832); c.stroke(); c.fillStyle = '#fff'; c.font = '700 14px sans-serif'; c.textAlign = 'center'; c.fillText(ot.seen + '/' + ot.n, xh, vy - 46); c.textAlign = 'left'; }
+    const stk = (SYNA.hs && SYNA.hs.streak) || 0;
+    if (stk >= 2) { const pu = 1 + Math.sin(o.t / 160) * 0.06; c.save(); c.translate(W / 2, 108); c.scale(pu, pu); c.textAlign = 'center'; c.font = '800 24px sans-serif'; c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,.55)'; const tx = (stk >= 5 ? '🔥🔥 ' : '🔥 ') + 'COMBO x' + Math.min(stk, 10); c.strokeText(tx, 0, 0); c.fillStyle = '#fb923c'; c.fillText(tx, 0, 0); c.restore(); }
+    if (SYN.lvlAt && Date.now() - SYN.lvlAt < 2600) { const a2 = Math.min(1, (2600 - (Date.now() - SYN.lvlAt)) / 600); c.globalAlpha = a2; c.textAlign = 'center'; c.font = '800 34px sans-serif'; c.lineWidth = 6; c.strokeStyle = 'rgba(0,0,0,.6)'; c.strokeText('⭐ LEVEL UP! ' + (SYN.lvlName || ''), W / 2, H / 2 + 40); c.fillStyle = '#fde047'; c.fillText('⭐ LEVEL UP! ' + (SYN.lvlName || ''), W / 2, H / 2 + 40); c.textAlign = 'left'; c.globalAlpha = 1; }
   }
   // HUD
   c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(0, 0, W, 78);
@@ -1400,9 +1452,11 @@ SYN.gm = false; SYN.gmT = 0;
     '<button class="mini" data-gm="fit" id="gmFit" style="margin:0">⤢ View</button><button class="mini" data-gm="rot" style="margin:0">⟳</button><button class="mini" data-gm="snd" id="gmSnd" style="margin:0">🔇</button></div>' +
     '<div style="padding:0 12px"><canvas id="gmCanvas" width="660" height="400" style="width:100%;height:auto;border-radius:14px;display:block"></canvas></div>' +
     '<div style="padding:8px 14px;display:flex;justify-content:space-between;font-weight:700"><span id="gmBal"></span><span id="gmScore"></span></div>' +
+ '<div style="padding:0 14px"><div class="bar"><i id="gmXpBar" style="width:0;background:#fde047"></i></div></div>' +
     '<div id="gmMsg" class="dim" style="padding:0 14px;min-height:20px"></div>' +
     '<div id="gmOpen" style="padding:4px 14px"></div>' +
     '<div style="padding:6px 14px"><div class="dim" style="margin-bottom:4px">Bet</div><div id="gmStakes" style="display:flex;gap:6px;flex-wrap:wrap"></div>' +
+    '<div class="dim" style="margin:8px 0 4px">Hangar</div><div id="gmRides" style="display:flex;gap:6px;flex-wrap:wrap"></div>' +
     '<div class="dim" style="margin:8px 0 4px">Flight length</div><div id="gmTicks" style="display:flex;gap:6px;flex-wrap:wrap"></div><div class="dim" id="gmPay" style="margin-top:8px"></div></div>' +
     '<div style="display:flex;gap:12px;padding:10px 14px 22px;position:sticky;bottom:0;background:linear-gradient(transparent,#0b1622 30%)">' +
     '<button data-gm="rise" style="flex:1;padding:20px 0;font-size:22px;font-weight:800;border:0;border-radius:16px;background:#10b981;color:#04130d">▲ CLIMB</button>' +
@@ -1410,9 +1464,11 @@ SYN.gm = false; SYN.gmT = 0;
   document.body.appendChild(d);
   d.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-gm]'); if (!b) return; const a = b.dataset.gm;
+    try { if (a === 'rise' || a === 'fall') navigator.vibrate && navigator.vibrate(20); } catch (e) {}
     if (a === 'exit') gmClose();
     else if (a === 'prev' || a === 'next') { const i = SYN.syms.indexOf(SYN.sel), n = SYN.syms.length; if (n) { SYN.sel = SYN.syms[(i + (a === 'next' ? 1 : n - 1)) % n]; SYN.dispY = null; SYN.msg = ''; gmFill(true); } }
     else if (a === 'snd') { synAudio(!SYN.sound); }
+    else if (a.indexOf('ride:') === 0) { const v = VEHS.find((x) => x.id === a.slice(5)), L = gmLevel(SYNA.hs.score || 0).lv; if (v && L >= v.lv) { SYN.vehicle = v.id; try { localStorage.setItem('gm_veh', v.id); } catch (e) {} SYN.msg = v.emoji + ' ' + v.name + ' ready!'; } else if (v) SYN.msg = '🔒 Reach level ' + v.lv + ' to unlock the ' + v.name + '.'; gmRides(); }
     else if (a === 'fit') { SYN.range = SYN.range >= 300 ? 60 : 600; }
     else if (a === 'rot') { try { const p = document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : null; Promise.resolve(p).then(() => screen.orientation.lock('landscape')).catch(() => { SYN.msg = 'Turn your phone sideways (switch off rotation lock).'; }); } catch (e) { SYN.msg = 'Turn your phone sideways (switch off rotation lock).'; } }
     else if (a === 'rise' || a === 'fall') { if (SYN.money === 'dv') dvTrade('rf', a); else synBuy(a); }
@@ -1425,7 +1481,7 @@ function gmOpen() {
   SYN.gm = true; $('#gm').style.display = 'flex'; document.body.style.overflow = 'hidden';
   if (SYN.money === 'dv') dvConnect();
   if (!SYN.sel && SYN.syms.length) SYN.sel = SYN.syms[0];
-  gmFill(true); gameStart();
+  gmRideLoad(); gmFill(true); gmRides(); gameStart();
 }
 function gmClose() { try { screen.orientation.unlock(); if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {} SYN.gm = false; $('#gm').style.display = 'none'; document.body.style.overflow = ''; synEngineStop(); }
 function gmFill(force) {
@@ -1440,7 +1496,12 @@ function gmHud(ts) {
   const s = SYN.sel, h = SYNA.hs, dv = SYN.money === 'dv';
   $('#gmName').textContent = gmWorld(s);
   $('#gmBal').textContent = dv ? (DV.ok ? '🪙 ' + Math.round(DV.bal).toLocaleString() : 'Loading…') : '🪙 ' + Math.round(SYNA.cash).toLocaleString();
-  $('#gmScore').innerHTML = 'Score ' + (h.score || 0) + ' · 🔥 ' + (h.streak || 0) + ' <span class="dim">best ' + (h.best || 0) + '</span>';
+  const L = gmLevel(h.score || 0);
+  if (SYN.lastLv && L.lv > SYN.lastLv) { SYN.lvlAt = Date.now(); SYN.lvlName = L.name; try { navigator.vibrate && navigator.vibrate([40, 40, 80]); synBeep('win'); } catch (e) {} }
+  if (SYN.lastLv && L.lv > SYN.lastLv) { const nv = VEHS.filter((v) => v.lv === L.lv)[0]; if (nv) SYN.msg = '🔓 New ride unlocked: ' + nv.emoji + ' ' + nv.name + '!'; gmRides(); }
+  SYN.lastLv = L.lv;
+  $('#gmScore').innerHTML = '⭐ Lv ' + L.lv + ' ' + L.name + ' · 🔥 ' + (h.streak || 0) + ' <span class="dim">score ' + (h.score || 0) + '</span>';
+  const xb = $('#gmXpBar'); if (xb) xb.style.width = Math.max(2, Math.min(100, L.pct)).toFixed(0) + '%';
   $('#gmMsg').textContent = gmSkin(SYN.msg || '');
   const st = parseFloat($('#synStake').value) || 0, n = parseInt($('#synTicks').value, 10) || 5;
   synAskPay();
