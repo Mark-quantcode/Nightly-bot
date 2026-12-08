@@ -3,12 +3,16 @@ name: demo-variants
 # DEMO account only. The script itself refuses anything that is not a demo connection.
 on:
   schedule:
-    - cron: "40 6 * * 1-5"    # entry 07:00 UTC (London open), starts 20 min early
-    - cron: "55 6 * * 1-5"    # retry in case GitHub delayed the first one
-    - cron: "40 12 * * 1-5"   # entry 13:00 UTC (New York open)
-    - cron: "55 12 * * 1-5"
-    - cron: "40 18 * * 1-4"   # entry 19:00 UTC (Mon-Thu only, a 4h trade on Friday would run past the market close)
-    - cron: "55 18 * * 1-4"
+    # Each entry time has three early starts, because GitHub often starts jobs 1 to 2.5 hours late. A job that starts early waits.
+    - cron: "30 4 * * 1-5"    # entry 07:00 UTC (London open)
+    - cron: "30 5 * * 1-5"
+    - cron: "40 6 * * 1-5"
+    - cron: "30 10 * * 1-5"   # entry 13:00 UTC (New York open)
+    - cron: "30 11 * * 1-5"
+    - cron: "40 12 * * 1-5"
+    - cron: "30 16 * * 1-4"   # entry 19:00 UTC (Mon-Thu only, a 4h trade on Friday would run past the market close)
+    - cron: "30 17 * * 1-4"
+    - cron: "40 18 * * 1-4"
     - cron: "30 3 * * 1-6"    # settle: fills in results at 06:30 Nairobi
   workflow_dispatch:
     inputs:
@@ -29,7 +33,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
