@@ -6,12 +6,15 @@ on:
     # GitHub often starts scheduled jobs 1 to 2.5 hours late. So the trade job starts EARLY (several times) and simply waits
     # until 19:00 UTC (22:00 Nairobi). The first one to start waits and trades. Later ones see "Already traded".
     # Monday to Thursday only: a Friday 4h contract expires after the market closes and Deriv rejects it.
-    - cron: "30 14 * * 1-4"
-    - cron: "30 15 * * 1-4"
-    - cron: "30 16 * * 1-4"
-    - cron: "45 17 * * 1-4"
-    - cron: "15 18 * * 1-4"
-    - cron: "40 18 * * 1-4"
+    - cron: "37 13 * * 1-4"
+    - cron: "23 14 * * 1-4"
+    - cron: "41 15 * * 1-4"
+    - cron: "13 16 * * 1-4"
+    - cron: "47 16 * * 1-4"
+    - cron: "37 17 * * 1-4"
+    - cron: "11 18 * * 1-4"
+    - cron: "34 18 * * 1-4"
+    - cron: "49 18 * * 1-4"
     - cron: "30 3 * * 2-6"    # settle: fills in the results at 06:30 Nairobi (may start late, that is fine)
   workflow_dispatch:
     inputs:
@@ -32,7 +35,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -65,7 +68,7 @@ jobs:
           python bot/jpy_bot.py "$CMD" 2>&1 | tee run.log
           rc=${PIPESTATUS[0]}
           # weekend, too late and already-traded are normal skips, not failures
-          if [ "$rc" -ne 0 ] && grep -qE "Already traded|Weekend|too late" run.log; then exit 0; fi
+          if [ "$rc" -ne 0 ] && grep -qE "Already traded|Weekend|too late|too early" run.log; then exit 0; fi
           exit $rc
       - name: Save results back to the repo
         if: always()
