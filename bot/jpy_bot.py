@@ -7,7 +7,7 @@ Reads APP_ID and the token from ~/.deriv_env. Never prints the token.
 There is no code path to a real account: it only accepts a demo websocket URL.
 """
 import csv, json, os, sys, time, urllib.request, urllib.error
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 try:
     import websocket
@@ -121,6 +121,10 @@ def do_trade():
     target = now.replace(hour=ENTRY_HOUR_UTC, minute=0, second=2, microsecond=0)
     if now > target.replace(minute=5):
         sys.exit("Past 19:05 UTC today - too late, skipping.")
+    if target - now > timedelta(hours=5, minutes=40):
+        # GitHub sometimes starts a scheduled job many hours late (even after midnight UTC). Such a job belongs to
+        # yesterday's schedule, and must NOT wait for today's 19:00 (it would run out its time limit and block the queue).
+        sys.exit(f"Started too early / stale ({now:%H:%M} UTC is more than 5h40m before the 19:00 UTC entry) - skipping.")
     today = str(now.date())
     if any(r[0] == today for r in load()):
         sys.exit("Already traded today.")
