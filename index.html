@@ -1069,7 +1069,7 @@ function synBuy(side) {
   if (st > SYNA.cash) { SYN.msg = 'Not enough fake balance. You have ' + usd(SYNA.cash) + '.'; return; }
   if (SYNA.lock && st > synCap()) { SYN.msg = 'Your rank (' + SYN_LV[SYNA.rank.lvl].name + ') allows stakes up to ' + usd(synCap()) + '. Rank up to unlock bigger stakes.'; return; }
   SYNA.cash -= st;
-  const pe = SYN.pay[synPayKey(s, side === 'rise' ? 'CALL' : 'PUT', st, n)], pm = pe && pe.payout && Date.now() - pe.at < 60000 ? pe.payout / pe.ask : SYN_PAYOUT;
+  const pe = SYN.pay[synPayKey(s, side === 'rise' ? 'CALL' : 'PUT', st, n)], pm0 = pe && pe.payout && Date.now() - pe.at < 60000 ? pe.payout / pe.ask : SYN_PAYOUT, pm = SYN.hard ? Math.max(1.05, pm0 - 0.05) : pm0;
   SYNA.trades.unshift({id: Date.now(), sym: s, side: side, stake: st, n: n, pm: pm, over: st > synCap(), entry: null, seen: 0, status: 'open', t: Date.now()});
   SYNA.trades = SYNA.trades.slice(0, 300); synSave();
   SYN.msg = 'Bought ' + side.toUpperCase() + ' on ' + (SYN.names[s] || s) + ', ' + usd(st) + ' for ' + n + ' ticks. Entry is the next tick.';
@@ -1255,7 +1255,9 @@ function synAudio(on) {
 function synEngine(rsi, idle) {
   if (!SYN.sound || !AC) return;
   if (!ENG) { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sawtooth'; g.gain.value = 0.015; o.connect(g); g.connect(AC.destination); o.start(); ENG = {o: o, g: g}; }
-  ENG.o.frequency.setTargetAtTime(50 + rsi * 2.4, AC.currentTime, 0.1); ENG.g.gain.setTargetAtTime(idle ? 0.006 : 0.02, AC.currentTime, 0.1);
+  const ES = {plane: ['sawtooth', 50, 2.4], car: ['square', 38, 1.6], jet: ['sawtooth', 80, 3.2], rocket: ['triangle', 30, 1.2], ufo: ['sine', 180, 1.0]}[SYN.vehicle || 'plane'] || ['sawtooth', 50, 2.4];
+  if (ENG.o.type !== ES[0]) ENG.o.type = ES[0];
+  ENG.o.frequency.setTargetAtTime(ES[1] + rsi * ES[2], AC.currentTime, 0.1); ENG.g.gain.setTargetAtTime(idle ? 0.006 : 0.02, AC.currentTime, 0.1);
 }
 function synEngineStop() { if (ENG) { try { ENG.o.stop(); } catch (e) {} ENG = null; } }
 function synBeep(type) {
@@ -1265,6 +1267,8 @@ function synBeep(type) {
     if (type === 'crash') {
       const len = AC.sampleRate * 0.6, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
       const src = AC.createBufferSource(), g = AC.createGain(); src.buffer = buf; g.gain.value = 0.25; src.connect(g); g.connect(AC.destination); src.start(t);
+    } else if (type === 'tap' || type === 'level' || type === 'mission') {
+      (type === 'tap' ? [[520, 0]] : type === 'level' ? [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.3]] : [[880, 0], [1175, 0.12]]).forEach((n) => { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'triangle'; o.frequency.value = n[0]; g.gain.setValueAtTime(0.1, t + n[1]); g.gain.exponentialRampToValueAtTime(0.001, t + n[1] + 0.22); o.connect(g); g.connect(AC.destination); o.start(t + n[1]); o.stop(t + n[1] + 0.25); });
     } else {
       [[type === 'win' ? 660 : 200, 0], [type === 'win' ? 880 : 150, 0.12]].forEach((n) => { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = n[0]; g.gain.setValueAtTime(0.12, t + n[1]); g.gain.exponentialRampToValueAtTime(0.001, t + n[1] + 0.25); o.connect(g); g.connect(AC.destination); o.start(t + n[1]); o.stop(t + n[1] + 0.26); });
     }
@@ -1276,10 +1280,101 @@ function synRsi(v, n) {
   return g + l === 0 ? 50 : (100 * g) / (g + l);
 }
 const GM_WORLDS = ['Ember Canyon', 'Frost Ridge', 'Neon Dunes', 'Jade Valley', 'Storm Peak', 'Coral Reef', 'Sky Harbor', 'Crimson Mesa', 'Lunar Flats', 'Thunder Bay', 'Golden Isles', 'Shadow Pass', 'Aurora Rim', 'Dragon Spine', 'Mist Hollow', 'Solar Gate'];
+try { SYN.hard = localStorage.getItem('gm_hard') === '1'; } catch (e) {}
 function gmHash(s) { let h = 0; String(s || '').split('').forEach((ch) => { h = (h * 31 + ch.charCodeAt(0)) % 9973; }); return h; }
 function gmWorld(s) { return '🌍 ' + GM_WORLDS[gmHash(s) % GM_WORLDS.length]; }
 const GM_THEMES = [{sky: ['#0b1d3a', '#1f4e79'], hill: ['#3a7d44', '#0d2b1a'], orb: '#e2e8f0'}, {sky: ['#2b1055', '#ff7e5f'], hill: ['#5b8c3a', '#1b2e12'], orb: '#ffd27f'}, {sky: ['#06141f', '#0f5c5c'], hill: ['#2f855a', '#0a2a22'], orb: '#a7f3d0'}, {sky: ['#3b1f4a', '#f2a65a'], hill: ['#b5651d', '#3a1f0b'], orb: '#fde68a'}, {sky: ['#05010f', '#3b1f6e'], hill: ['#6b46c1', '#1a0b3a'], orb: '#f0abfc'}];
 function gmRideLoad() { try { const v = localStorage.getItem('gm_veh'); if (v && VEHS.some((x) => x.id === v)) SYN.vehicle = v; } catch (e) {} }
+const STAGE_AT = [3, 8, 15, 25, 40, 60, 85, 120, 160, 200, 260, 330];
+function gmCapFor(lv) { return [5, 10, 25, 25, 50, 50, 100][Math.min(6, lv - 1)]; }
+function gmAllRows() { return SYNA.trades.concat((SYNA.dv || []).filter((t) => t.kind !== 'mult')).filter((t) => t.status !== 'open' && t.pnl != null).sort((a, b) => (a.t || 0) - (b.t || 0)); }
+function gmEdge(rows) {
+  const n = rows.length; if (!n) return {n: 0};
+  const w = rows.filter((t) => (t.pnl || 0) > 0).length, p = w / n, z = 1.96, den = 1 + z * z / n, c = p + z * z / (2 * n), r = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+  const lo = Math.max(0, (c - r) / den), hi = Math.min(1, (c + r) / den), ratio = rows.reduce((a, t) => a + (t.pm || (t.payout && t.stake ? t.payout / t.stake : SYN_PAYOUT)), 0) / n, be = 1 / ratio;
+  const ev = rows.reduce((a, t) => a + (t.pnl || 0), 0) / Math.max(1e-9, rows.reduce((a, t) => a + (t.stake || 0), 0));
+  const verdict = n < 30 ? '⏳ Too early to tell' : lo > be ? '✅ Edge proven so far' : hi < be ? '🔻 Below break-even' : '⚖️ Not proven yet';
+  return {n: n, w: w, p: p, lo: lo, hi: hi, be: be, ev: ev, verdict: verdict};
+}
+function gmEdgeText(e) { return e.n ? 'Edge: <b>' + (e.ev >= 0 ? '+' : '') + (e.ev * 100).toFixed(1) + '%</b> per bet · true win rate <b>' + Math.round(e.lo * 100) + '–' + Math.round(e.hi * 100) + '%</b> (need ' + (e.be * 100).toFixed(1) + '%) · ' + e.verdict : 'Edge meter starts after your first flights.'; }
+function gmHardCap() { const e = gmEdge(gmAllRows()); return e.n >= 100 && e.lo > e.be + 0.03 ? 50 : e.n >= 50 && e.lo > e.be ? 25 : 5; }
+function gmCapBlock() {
+  if (!SYN.gmCap && !SYN.hard) return false;
+  const st = parseFloat(($('#synStake') || {}).value) || 0, lv = gmLevel(SYNA.hs.score || 0).lv;
+  if (SYN.hard) { const cap = gmHardCap(), e = gmEdge(gmAllRows()); if (st > cap) { SYN.msg = '💪 Hard mode: max bet is ' + cap + ' 🪙 until you prove an edge (50+ flights with the low end of your win rate above ' + (e.be ? (e.be * 100).toFixed(0) : 53) + '%). You have ' + (e.n || 0) + ' so far.'; return true; } return false; }
+  const cap = gmCapFor(lv);
+  if (st > cap) { SYN.msg = '🛡 Bet cap: your max at Level ' + lv + ' is ' + cap + ' 🪙. Level up to raise it.'; return true; }
+  return false;
+}
+function gmTestState() { return gmLS('gm_test', null); }
+function gmTestCheck() {
+  const T = gmTestState(); if (!T || T.done) return;
+  const rows = gmAllRows().filter((t) => (t.t || 0) >= T.ts);
+  if (rows.length >= T.n) { const e = gmEdge(rows.slice(0, T.n)); T.done = true; T.res = {wr: Math.round(e.p * 100), lo: Math.round(e.lo * 100), hi: Math.round(e.hi * 100), be: +(e.be * 100).toFixed(1), ev: +(e.ev * 100).toFixed(1), v: e.verdict}; try { localStorage.setItem('gm_test', JSON.stringify(T)); } catch (x) {} gmBanner('🧪 Test finished!'); gmReviewPaint(); $('#gmReview').style.display = 'block'; }
+}
+function gmReviewPaint() {
+  const rows = SYNA.trades.concat(SYNA.dv.filter((t) => t.kind !== 'mult')).filter((t) => t.status !== 'open').sort((a, b) => (a.t || 0) - (b.t || 0)), n = rows.length, out = [];
+  const pct = (a, b) => (b ? Math.round(100 * a / b) : 0), win = (t) => (t.pnl || 0) > 0;
+  const T0 = gmTestState(), eAll = gmEdge(rows), head = (T0 && T0.done && T0.res ? '<p style="margin:10px 0;padding:10px;border:1px solid #22d3ee;border-radius:12px">🧪 <b>Your ' + T0.n + '-flight test</b>: landed <b>' + T0.res.wr + '%</b> (true rate ' + T0.res.lo + '–' + T0.res.hi + '%), break-even ' + T0.res.be + '%, result per bet <b>' + (T0.res.ev >= 0 ? '+' : '') + T0.res.ev + '%</b>. ' + T0.res.v + '</p>' : '') + '<p style="margin:10px 0">⚖️ ' + gmEdgeText(eAll) + '</p>';
+  if (n < 5) { $('#gmRevBody').innerHTML = head + '<p>Play at least <b>5 flights</b> first.</p>'; return; }
+  if (false) { $('#gmRevBody').innerHTML = '<p>Play at least <b>5 flights</b> first. Then this page tells you what is costing you coins.</p>'; return; }
+  const w = rows.filter(win).length, be = Math.round(1000 * eAll.be) / 10, net = rows.reduce((a, t) => a + (t.pnl || 0), 0);
+  out.push(['📈', 'You landed <b>' + pct(w, n) + '%</b> of <b>' + n + '</b> flights. You need about <b>' + be + '%</b> just to break even. Net: <b>' + (net >= 0 ? '+' : '') + Math.round(net * 100) / 100 + ' 🪙</b>.' + (n < 30 ? ' <i>That is too few flights to judge. Aim for 30 or more.</i>' : '')]);
+  let afterL = 0, chase = 0, sA = 0, sW = 0, cW = 0, run = 0, worst = 0, lost = 0, worstLost = 0;
+  rows.forEach((t, i) => {
+    if (win(t)) { run = 0; lost = 0; } else { run++; lost += t.stake || 0; if (run > worst) { worst = run; worstLost = lost; } }
+    if (i > 0) { const p = rows[i - 1]; if (!win(p)) { afterL++; sA += t.stake || 0; if ((t.stake || 0) > (p.stake || 0) * 1.2) chase++; } else { cW++; sW += t.stake || 0; } }
+  });
+  if (afterL >= 4) { const r = pct(chase, afterL); out.push([r >= 30 ? '⚠️' : '✅', r >= 30 ? 'After a loss you <b>raised your bet ' + r + '%</b> of the time (average bet <b>' + Math.round(sA / afterL) + '</b> after a loss vs <b>' + Math.round(sW / Math.max(1, cW)) + '</b> after a win). Chasing a loss is the fastest way to run out of coins.' : 'You kept your bets steady after losses (raised only ' + r + '% of the time). Good discipline.']); }
+  out.push([worst >= 4 ? '⚠️' : 'ℹ️', 'Longest losing run: <b>' + worst + ' in a row</b> (about <b>' + Math.round(worstLost) + ' 🪙</b>).' + (worst >= 4 ? ' Take a break after 3 misses in a row.' : '')]);
+  const sh = rows.filter((t) => (t.n || 5) <= 4), lo = rows.filter((t) => (t.n || 5) > 4);
+  if (sh.length >= 8 && lo.length >= 8) out.push(['⏱', 'Short flights (2 to 4): <b>' + pct(sh.filter(win).length, sh.length) + '%</b> landed. Longer flights (5+): <b>' + pct(lo.filter(win).length, lo.length) + '%</b>. Small samples swing a lot, so do not read too much into this.']);
+  const up = rows.filter((t) => t.side === 'rise'), dn = rows.filter((t) => t.side === 'fall');
+  if (up.length >= 8 && dn.length >= 8) out.push(['🧭', 'BOOST landed <b>' + pct(up.filter(win).length, up.length) + '%</b>, SWOOP landed <b>' + pct(dn.filter(win).length, dn.length) + '%</b>.']);
+  const avg = rows.reduce((a, t) => a + (t.stake || 0), 0) / n, mx = Math.max.apply(null, rows.map((t) => t.stake || 0));
+  if (mx > avg * 3) out.push(['⚠️', 'Your biggest bet (<b>' + mx + '</b>) was <b>' + (mx / avg).toFixed(1) + 'x</b> your average (<b>' + Math.round(avg * 10) / 10 + '</b>). One big bet can undo many small wins.']);
+  out.push(['💡', pct(w, n) >= be && n >= 30 ? 'You are above break-even over 30+ flights. Keep your bets small and see if it holds.' : 'The payout means you lose a little on average even with good flying, so smaller bets and fewer flights protect your coins.']);
+  $('#gmRevBody').innerHTML = head + out.map((x) => '<p style="margin:10px 0">' + x[0] + ' ' + x[1] + '</p>').join('');
+}
+function gmLogPaint() {
+  const Lf = gmLS('gm_life', {flights: 0, wins: 0, combo: 0, days: 0, dayStreak: 0, badges: []}), D = gmDaily();
+  $('#gmLog').innerHTML = '✈️ Flights: <b>' + Lf.flights + '</b> · 🏆 Landed: <b>' + Lf.wins + '</b> (' + (Lf.flights ? Math.round(100 * Lf.wins / Lf.flights) : 0) + '%)<br>🔥 Best combo: <b>' + Lf.combo + '</b> · 📅 Day streak: <b>' + (Lf.dayStreak || 0) + '</b><br>🏔 Stage <b>' + ((Lf.stage || 0) + 1) + '</b> · 🌟 Best day: <b>' + (Lf.bestDay || 0) + '</b> landed<br>📏 Break-even needs about <b>52.6%</b> landed · 🛑 Skipped: <b>' + (Lf.skips || 0) + '</b><br>Today: <b>' + D.flights + '</b> flights, <b>' + D.wins + '</b> landed · ⛽ Refuels: <b>' + (SYNA.refills || 0) + '</b>';
+  const mb = $('#gmMusicBtn'); if (mb) mb.textContent = SYN.music ? '🎵 Music: on' : '🎵 Music: off';
+  const tb = $('#gmTrackBtn'); if (tb) tb.textContent = '🎼 ' + GM_TRACKS[SYN.mTrack || 0].name; const vb = $('#gmVolBtn'); if (vb) vb.textContent = '🔊 ' + GM_VOLN[SYN.mVol == null ? 1 : SYN.mVol]; const hb = $('#gmHardBtn'); if (hb) hb.textContent = SYN.hard ? '💪 Hard mode: on' : '💪 Hard mode: off'; const T1 = gmTestState(), tt = $('#gmTestBtn'); if (tt) tt.textContent = T1 && !T1.done ? '🧪 Cancel test' : '🧪 100-flight test'; const cb = $('#gmCapBtn'); if (cb) cb.textContent = SYN.gmCap ? '🛡 Bet cap: on' : '🛡 Bet cap: off';
+}
+function gmDayBonus() {
+  const Lf = gmLS('gm_life', {flights: 0, wins: 0, combo: 0, badges: []}), t = new Date().toISOString().slice(0, 10);
+  if (Lf.lastDay === t) return;
+  const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  Lf.dayStreak = Lf.lastDay === y ? (Lf.dayStreak || 0) + 1 : 1; Lf.lastDay = t;
+  const xp = 10 + 5 * Math.min(Lf.dayStreak, 7); SYNA.hs.score = (SYNA.hs.score || 0) + xp; SYNA.hs.best = Math.max(SYNA.hs.best || 0, SYNA.hs.score);
+  try { localStorage.setItem('gm_life', JSON.stringify(Lf)); } catch (e) {} synSave(); gmBanner('📅 Day ' + Lf.dayStreak + ' streak! +' + xp + ' XP');
+}
+const GM_TRACKS = [
+  {name: 'Cruise', every: 2, scale: [0, 2, 3, 7, 9, 12], pat: [0, 2, 4, 2, 5, 4, 2, 0, 3, 2, 4, 5, 4, 2, 1, 0], drums: 1},
+  {name: 'Neon Drive', every: 1, scale: [0, 3, 5, 7, 10, 12, 15, 17], pat: [0, 3, 5, 3, 7, 5, 3, 0, 2, 5, 7, 5, 6, 4, 2, 1], drums: 2},
+  {name: 'Calm Skies', every: 3, scale: [0, 2, 4, 7, 9, 12], pat: [0, 4, 2, 5, 0, 3, 2, 4, 1, 5, 3, 2, 4, 0, 2, 1], drums: 0}];
+const GM_ROOT = [220, 196, 247, 262, 233], GM_VOL = [0.6, 1, 1.7], GM_VOLN = ['Low', 'Medium', 'High'];
+function gmNoise(dur, vol, hp) {
+  if (!SYN.noiseBuf) { const len = AC.sampleRate * 0.3, b = AC.createBuffer(1, len, AC.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; SYN.noiseBuf = b; }
+  const t = AC.currentTime, src = AC.createBufferSource(), g = AC.createGain(), f = AC.createBiquadFilter(); src.buffer = SYN.noiseBuf; f.type = 'highpass'; f.frequency.value = hp; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + dur); src.connect(f); f.connect(g); g.connect(AC.destination); src.start(t); src.stop(t + dur + 0.02);
+}
+function gmMusic() {
+  if (!SYN.gm || !SYN.music || !SYN.sound || !AC || document.hidden) return;
+  const tk = GM_TRACKS[SYN.mTrack || 0], vm = GM_VOL[SYN.mVol == null ? 1 : SYN.mVol];
+  SYN.mTick = (SYN.mTick || 0) + 1; if (SYN.mTick % tk.every) return;
+  try {
+    const th = gmHash(SYN.sel) % GM_ROOT.length, st = (SYN.mStep = ((SYN.mStep || 0) + 1) % 16), t = AC.currentTime, root = GM_ROOT[th];
+    const f = root * Math.pow(2, tk.scale[tk.pat[st] % tk.scale.length] / 12);
+    const o = AC.createOscillator(), g = AC.createGain(); o.type = tk.drums === 0 ? 'sine' : 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.035 * vm, t); g.gain.exponentialRampToValueAtTime(0.0005, t + (tk.drums === 0 ? 0.5 : 0.22)); o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + 0.55);
+    if (st % 4 === 0) { const b = AC.createOscillator(), bg = AC.createGain(); b.type = 'sine'; b.frequency.value = root / 2; bg.gain.setValueAtTime(0.05 * vm, t); bg.gain.exponentialRampToValueAtTime(0.0005, t + 0.5); b.connect(bg); bg.connect(AC.destination); b.start(t); b.stop(t + 0.52); }
+    if (tk.drums) {
+      if (st % (tk.drums === 2 ? 4 : 8) === 0) { const k = AC.createOscillator(), kg = AC.createGain(); k.type = 'sine'; k.frequency.setValueAtTime(140, t); k.frequency.exponentialRampToValueAtTime(40, t + 0.12); kg.gain.setValueAtTime(0.11 * vm, t); kg.gain.exponentialRampToValueAtTime(0.0005, t + 0.16); k.connect(kg); kg.connect(AC.destination); k.start(t); k.stop(t + 0.18); }
+      if (tk.drums === 2 && st % 8 === 4) gmNoise(0.12, 0.05 * vm, 1500);
+      if (st % (tk.drums === 2 ? 2 : 4) === (tk.drums === 2 ? 1 : 2)) gmNoise(0.04, 0.025 * vm, 6000);
+    }
+  } catch (e) {}
+}
 function gmBadges() {
   const Lf = gmLS('gm_life', {badges: []});
   $('#gmBadges').innerHTML = GM_BADGES.map((b) => { const on = Lf.badges.indexOf(b.id) >= 0; return '<span style="padding:6px 9px;border-radius:12px;background:' + (on ? '#12324a' : '#111c2b') + ';border:1px solid ' + (on ? '#22d3ee' : '#26364a') + ';opacity:' + (on ? 1 : 0.45) + ';font-size:12px;font-weight:700">' + (on ? b.e + ' ' + b.n : '🔒 ' + b.n) + '</span>'; }).join('');
@@ -1292,14 +1387,17 @@ const GM_MIS = [{id: 'f5', txt: 'Complete 5 flights', key: 'flights', n: 5, xp: 
 const GM_BADGES = [{id: 'first', e: '🥇', n: 'First Landing', ok: (l) => l.wins >= 1}, {id: 'hot', e: '🔥', n: 'Hot Streak (x5)', ok: (l) => l.combo >= 5}, {id: 'exp', e: '🧭', n: 'Explorer (25 flights)', ok: (l) => l.flights >= 25}, {id: 'vet', e: '🏅', n: 'Veteran (100 flights)', ok: (l) => l.flights >= 100}, {id: 'lv3', e: '⭐', n: 'Level 3', ok: (l, L) => L >= 3}, {id: 'ace', e: '👑', n: 'Combo x10', ok: (l) => l.combo >= 10}];
 function gmLS(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
 function gmDaily() { const t = new Date().toISOString().slice(0, 10), D = gmLS('gm_daily', {}); if (D.d !== t) return {d: t, flights: 0, wins: 0, combo: 0, done: {}}; return D; }
-function gmBanner(txt) { SYN.banner = {txt: txt, at: Date.now()}; }
+function gmBanner(txt) { SYN.banner = {txt: txt, at: Date.now()}; try { synBeep('mission'); } catch (e) {} }
 function gmTrack(type) {   // missions and badges, counted on the phone
   const D = gmDaily(), Lf = gmLS('gm_life', {flights: 0, wins: 0, combo: 0, badges: []}), h = SYNA.hs;
   D.flights++; Lf.flights++; if (type === 'win') { D.wins++; Lf.wins++; } D.combo = Math.max(D.combo, h.streak || 0); Lf.combo = Math.max(Lf.combo, h.streak || 0);
   GM_MIS.forEach((m) => { if (!D.done[m.id] && D[m.key] >= m.n) { D.done[m.id] = 1; h.score += m.xp; h.best = Math.max(h.best || 0, h.score); gmBanner('🎯 Mission done! +' + m.xp + ' XP'); } });
+  Lf.bestDay = Math.max(Lf.bestDay || 0, D.wins);
+  while ((Lf.stage || 0) < STAGE_AT.length && Lf.wins >= STAGE_AT[Lf.stage || 0]) { Lf.stage = (Lf.stage || 0) + 1; const bx = 25 * Lf.stage; h.score += bx; h.best = Math.max(h.best || 0, h.score); gmBanner('🏁 Stage ' + Lf.stage + ' cleared! +' + bx + ' XP'); }
   const L = gmLevel(h.score || 0).lv;
   GM_BADGES.forEach((b) => { if (Lf.badges.indexOf(b.id) < 0 && b.ok(Lf, L)) { Lf.badges.push(b.id); gmBanner(b.e + ' Badge: ' + b.n); } });
   try { localStorage.setItem('gm_daily', JSON.stringify(D)); localStorage.setItem('gm_life', JSON.stringify(Lf)); } catch (e) {} synSave();
+  try { gmTestCheck(); } catch (e) {}
 }
 const GM_RANKS = ['Rookie', 'Pilot', 'Ace', 'Captain', 'Commander', 'Legend'];
 function gmLevel(score) { const lv = Math.floor(Math.pow(Math.max(0, score) / 100, 2 / 3)) + 1, lo = 100 * Math.pow(lv - 1, 1.5), hi = 100 * Math.pow(lv, 1.5); return {lv: lv, name: GM_RANKS[Math.min(GM_RANKS.length - 1, Math.floor((lv - 1) / 2))], pct: 100 * (score - lo) / (hi - lo)}; }
@@ -1373,9 +1471,18 @@ function drawCar(c, x, y, ang, spin, boost, speed) {
 }
 function gameDraw(c, W, H, o) {
   const v = o.vals, n = v.length, info = o.info, speed = info.rsi / 100, ev = o.event, age = ev ? ev.age : 99999, crashing = ev && ev.type === 'crash' && age < 1200;
+  c.setTransform(1, 0, 0, 1, 0, 0); if (o.skin && ev && ev.type === 'crash' && age < 600) c.translate((Math.random() - 0.5) * 16 * (1 - age / 600), (Math.random() - 0.5) * 16 * (1 - age / 600));
   c.save(); if (ev && ev.type === 'crash' && age < 600) c.translate((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12);
   const th = o.skin ? GM_THEMES[gmHash(SYN.sel) % GM_THEMES.length] : GM_THEMES[0];
   const sky = c.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, th.sky[0]); sky.addColorStop(1, th.sky[1]); c.fillStyle = sky; c.fillRect(0, 0, W, H);
+  if (o.skin) {
+    const thi = GM_THEMES.indexOf(th);
+    if (thi === 0 || thi === 2 || thi === 4) { for (let i = 0; i < 46; i++) { const sx = (i * 97) % W, sy = (i * 53) % (H * 0.5); c.globalAlpha = 0.25 + 0.55 * Math.abs(Math.sin(o.t / 500 + i)); c.fillStyle = '#fff'; c.fillRect(sx, sy, i % 5 === 0 ? 3 : 2, i % 5 === 0 ? 3 : 2); } c.globalAlpha = 1; }
+    if (thi === 4) { const ph = (o.t % 7000) / 900; if (ph < 1) { const sx = W * 0.9 - ph * W * 0.5, sy = 40 + ph * 150, gl2 = c.createLinearGradient(sx, sy, sx + 70, sy - 30); gl2.addColorStop(0, 'rgba(255,255,255,.9)'); gl2.addColorStop(1, 'rgba(255,255,255,0)'); c.strokeStyle = gl2; c.lineWidth = 2; c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + 70, sy - 30); c.stroke(); } }
+    if (thi === 2) { const ag = c.createLinearGradient(0, 40, 0, 190); ag.addColorStop(0, 'rgba(52,211,153,0)'); ag.addColorStop(0.5, 'rgba(52,211,153,.22)'); ag.addColorStop(1, 'rgba(52,211,153,0)'); c.fillStyle = ag; c.beginPath(); c.moveTo(0, 190); for (let x = 0; x <= W; x += 20) c.lineTo(x, 110 + Math.sin(x / 60 + o.t / 900) * 30); c.lineTo(W, 190); c.closePath(); c.fill(); }
+    if (thi === 3) { c.fillStyle = 'rgba(255,220,160,.35)'; for (let i = 0; i < 26; i++) { const dx = W - ((o.t / 6 + i * 83) % W), dy = (i * 71) % H; c.fillRect(dx, dy, 3, 2); } }
+    if (thi === 1) { c.strokeStyle = 'rgba(20,10,30,.7)'; c.lineWidth = 2; for (let i = 0; i < 3; i++) { const bx = W - ((o.t / 22 + i * 190) % (W + 80)), by = 90 + i * 26 + Math.sin(o.t / 300 + i) * 6, fl = Math.sin(o.t / 120 + i) * 4; c.beginPath(); c.moveTo(bx - 8, by - 4 + fl); c.lineTo(bx, by); c.lineTo(bx + 8, by - 4 + fl); c.stroke(); } }
+  }
   if (o.skin) { const sx0 = W * 0.18, sy0 = 66, rg = c.createRadialGradient(sx0, sy0, 4, sx0, sy0, 60); rg.addColorStop(0, th.orb); rg.addColorStop(1, 'rgba(255,255,255,0)'); c.globalAlpha = .75; c.fillStyle = rg; c.beginPath(); c.arc(sx0, sy0, 60, 0, 7); c.fill(); c.globalAlpha = 1; c.fillStyle = th.orb; c.beginPath(); c.arc(sx0, sy0, 15, 0, 7); c.fill(); }
   c.fillStyle = 'rgba(255,255,255,.7)'; for (let i = 0; i < 28; i++) { const sx = (((i * 97) % W) - o.cloud * 0.15 + W * 4) % W, sy = (i * 53) % (H * 0.5); c.fillRect(sx, sy, 2, 2); }   // stars
   c.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 6; i++) { const cx = (((i * 211) % (W + 160)) - o.cloud * (0.6 + (i % 3) * 0.4) + (W + 160) * 10) % (W + 160) - 80, cy = 60 + ((i * 67) % 120); c.beginPath(); c.ellipse(cx, cy, 46, 12, 0, 0, 7); c.ellipse(cx + 24, cy - 6, 30, 11, 0, 0, 7); c.fill(); }   // clouds
@@ -1475,29 +1582,52 @@ SYN.gm = false; SYN.gmT = 0;
       '<div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;gap:8px"><span id="gmBal" style="background:#1c1a09;border:1px solid #854d0e;color:#fde68a;border-radius:20px;padding:4px 12px"></span><span id="gmScore" style="font-size:13px"></span></div>' +
       '<div class="bar" style="margin:6px 0"><i id="gmXpBar" style="width:0;background:linear-gradient(90deg,#fde047,#fb923c)"></i></div>' +
       '<div id="gmMis" style="display:flex;gap:6px;overflow-x:auto;font-size:12px;padding-bottom:4px"></div>' +
+      '<div id="gmEdge" class="dim" style="font-size:12px;padding:2px 0 4px"></div>' +
       '<div id="gmMsg" class="dim" style="min-height:18px;font-size:13px"></div><div id="gmOpen"></div>' +
       '<div id="gmStakes" style="display:flex;gap:6px;overflow-x:auto;padding:4px 0"></div>' +
       '<div style="display:flex;gap:12px;margin-top:6px">' +
       '<button data-gm="rise" style="flex:1;padding:18px 0;font-size:21px;font-weight:900;letter-spacing:1px;border:0;border-radius:22px;background:linear-gradient(135deg,#22d3ee,#10b981);color:#03130f;box-shadow:0 6px 0 #0b6b55,0 10px 22px rgba(16,185,129,.35)">🚀 BOOST</button>' +
       '<button data-gm="fall" style="flex:1;padding:18px 0;font-size:21px;font-weight:900;letter-spacing:1px;border:0;border-radius:22px;background:linear-gradient(135deg,#f472b6,#a855f7);color:#fff;box-shadow:0 6px 0 #6b21a8,0 10px 22px rgba(168,85,247,.35)">🪂 SWOOP</button></div>' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><span class="dim" id="gmPay" style="font-size:12px"></span><button class="mini" data-gm="garage" style="margin:0">🎒 Garage</button></div></div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><span class="dim" id="gmPay" style="font-size:12px"></span><span><button class="mini" data-gm="skip" style="margin:0 6px 0 0">🛑 Wait</button><button class="mini" data-gm="garage" style="margin:0">🎒 Garage</button></span></div></div>' +
     '<div id="gmGarage" style="display:none;position:absolute;left:0;right:0;bottom:0;max-height:75%;overflow-y:auto;background:#0b1626;border-top:2px solid #22d3ee;border-radius:18px 18px 0 0;padding:14px;z-index:5;box-shadow:0 -10px 30px rgba(0,0,0,.6)">' +
       '<div style="display:flex;justify-content:space-between;align-items:center"><b>🎒 Garage</b><button class="mini" data-gm="garage" style="margin:0">Close ✕</button></div>' +
       '<div class="dim" style="margin:10px 0 4px">Rides</div><div id="gmRides" style="display:flex;gap:6px;flex-wrap:wrap"></div>' +
       '<div class="dim" style="margin:12px 0 4px">Flight length</div><div id="gmTicks" style="display:flex;gap:6px;flex-wrap:wrap"></div>' +
-      '<div class="dim" style="margin:12px 0 4px">Badges</div><div id="gmBadges" style="display:flex;gap:6px;flex-wrap:wrap"></div></div>';
+      '<div class="dim" style="margin:12px 0 4px">Pilot log</div><div id="gmLog" style="font-size:13px;line-height:1.7"></div>' +
+      '<div class="dim" style="margin:12px 0 4px">Badges</div><div id="gmBadges" style="display:flex;gap:6px;flex-wrap:wrap"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="mini" data-gm="music" id="gmMusicBtn" style="margin:0">🎵 Music</button><button class="mini" data-gm="track" id="gmTrackBtn" style="margin:0">🎼 Track</button><button class="mini" data-gm="mvol" id="gmVolBtn" style="margin:0">🔊 Volume</button><button class="mini" data-gm="cap" id="gmCapBtn" style="margin:0">🛡 Bet cap</button><button class="mini" data-gm="hard" id="gmHardBtn" style="margin:0">💪 Hard mode</button><button class="mini" data-gm="test" id="gmTestBtn" style="margin:0">🧪 100-flight test</button><button class="mini" data-gm="review" style="margin:0">📊 Why did I lose?</button><button class="mini" data-gm="share" style="margin:0">📤 Share</button><button class="mini" data-gm="refuel" style="margin:0">⛽ Refuel coins</button><button class="mini" data-gm="tut" style="margin:0">❓ How to play</button></div></div>' +
+    '<div id="gmReview" style="display:none;position:absolute;inset:0;z-index:9;background:#050a14;padding:18px;overflow-y:auto"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">📊 Why did I lose?</h2><button class="mini" data-gm="revx" style="margin:0">Close ✕</button></div><div id="gmRevBody" style="font-size:14px;line-height:1.5"></div></div>' +
+    '<div id="gmTut" style="display:none;position:absolute;inset:0;z-index:9;background:rgba(5,10,20,.94);padding:22px;overflow-y:auto"><h2 style="margin:0 0 10px">🚀 How to play</h2>' +
+      '<p>1. Pick your <b>🪙 bet</b> under the screen, and a <b>flight length</b> in the Garage.</p>' +
+      '<p>2. Your ride takes off from a <b>🏁 checkpoint</b>. Tap <b>🚀 BOOST</b> if you think it will finish <b>higher</b> than the checkpoint, or <b>🪂 SWOOP</b> if you think it will finish <b>lower</b>.</p>' +
+      '<p>3. Right on the checkpoint is a stall, and a stall does not win.</p>' +
+      '<p>4. Wins build your 🔥 combo, XP, levels, rides and badges. Finish daily missions for bonus XP.</p>' +
+      '<p class="dim">Start with small bets while you learn.</p><button data-gm="tutok" style="margin-top:10px;padding:14px 26px;font-size:18px;font-weight:800;border:0;border-radius:16px;background:linear-gradient(135deg,#22d3ee,#10b981);color:#03130f">Let\'s fly!</button></div>';
   document.body.appendChild(d);
   d.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-gm]'); if (!b) return; const a = b.dataset.gm;
-    try { if (a === 'rise' || a === 'fall') navigator.vibrate && navigator.vibrate(20); } catch (e) {}
+    try { if (a === 'rise' || a === 'fall') { navigator.vibrate && navigator.vibrate(20); synBeep('tap'); } } catch (e) {}
     if (a === 'exit') gmClose();
     else if (a === 'prev' || a === 'next') { const i = SYN.syms.indexOf(SYN.sel), n = SYN.syms.length; if (n) { SYN.sel = SYN.syms[(i + (a === 'next' ? 1 : n - 1)) % n]; SYN.dispY = null; SYN.msg = ''; gmFill(true); } }
     else if (a === 'snd') { synAudio(!SYN.sound); }
-    else if (a === 'garage') { const g = $('#gmGarage'); g.style.display = g.style.display === 'none' ? 'block' : 'none'; gmBadges(); gmRides(); }
+    else if (a === 'music') { SYN.music = !SYN.music; try { localStorage.setItem('gm_music', SYN.music ? '1' : '0'); } catch (e) {} if (SYN.music && !SYN.sound) synAudio(true); gmLogPaint(); }
+    else if (a === 'track') { SYN.mTrack = ((SYN.mTrack || 0) + 1) % GM_TRACKS.length; SYN.mStep = 0; try { localStorage.setItem('gm_track', SYN.mTrack); } catch (e) {} if (!SYN.music) { SYN.music = true; try { localStorage.setItem('gm_music', '1'); } catch (e) {} } if (!SYN.sound) synAudio(true); gmLogPaint(); }
+    else if (a === 'mvol') { SYN.mVol = ((SYN.mVol == null ? 1 : SYN.mVol) + 1) % 3; try { localStorage.setItem('gm_mvol', SYN.mVol); } catch (e) {} gmLogPaint(); }
+    else if (a === 'cap') { SYN.gmCap = !SYN.gmCap; try { localStorage.setItem('gm_cap', SYN.gmCap ? '1' : '0'); } catch (e) {} SYN.msg = SYN.gmCap ? '🛡 Bet cap on: ' + gmCapFor(gmLevel(SYNA.hs.score || 0).lv) + ' 🪙 max at your level.' : 'Bet cap off.'; gmLogPaint(); }
+    else if (a === 'hard') { SYN.hard = !SYN.hard; try { localStorage.setItem('gm_hard', SYN.hard ? '1' : '0'); } catch (e) {} SYN.msg = SYN.hard ? '💪 Hard mode on: payouts are 0.05x lower than Deriv, and bets stay at ' + gmHardCap() + ' 🪙 until you prove an edge.' : 'Hard mode off.'; gmLogPaint(); }
+    else if (a === 'skip') { const D = gmDaily(), Lf = gmLS('gm_life', {flights: 0, wins: 0, combo: 0, badges: []}); D.skips = (D.skips || 0) + 1; Lf.skips = (Lf.skips || 0) + 1; try { localStorage.setItem('gm_daily', JSON.stringify(D)); localStorage.setItem('gm_life', JSON.stringify(Lf)); } catch (e) {} SYN.msg = '🛑 Patience logged (' + Lf.skips + ' skipped). Not flying is a move too.'; }
+    else if (a === 'test') { const T = gmTestState(); if (T && !T.done) { try { localStorage.removeItem('gm_test'); } catch (e) {} SYN.msg = '🧪 Test cancelled.'; } else { try { localStorage.setItem('gm_test', JSON.stringify({ts: Date.now(), n: 100, done: false})); } catch (e) {} SYN.msg = '🧪 100-flight test started. Play it out, then read the result.'; } gmLogPaint(); }
+    else if (a === 'review') { gmReviewPaint(); $('#gmReview').style.display = 'block'; }
+    else if (a === 'revx') { $('#gmReview').style.display = 'none'; }
+    else if (a === 'share') { const Lf = gmLS('gm_life', {}), tx = '🚀 Sky Rush: Lv ' + gmLevel(SYNA.hs.score || 0).lv + ', ' + (Lf.flights || 0) + ' flights, best combo x' + (Lf.combo || 0) + ', stage ' + ((Lf.stage || 0) + 1) + '. Beat me!'; try { if (navigator.share) navigator.share({text: tx}); else { navigator.clipboard.writeText(tx); SYN.msg = 'Copied to clipboard.'; } } catch (e) {} }
+    else if (a === 'refuel') { if (SYN.money === 'dv') SYN.msg = 'Refuel is only for practice coins.'; else if (SYNA.cash >= SYN_START * 0.1) SYN.msg = 'You still have plenty of coins.'; else { SYNA.cash = SYN_START; SYNA.refills = (SYNA.refills || 0) + 1; synSave(); SYN.msg = '⛽ Tank refilled: ' + SYN_START + ' 🪙'; gmBanner('⛽ Refueled!'); } gmLogPaint(); }
+    else if (a === 'tut') { $('#gmTut').style.display = 'block'; }
+    else if (a === 'tutok') { $('#gmTut').style.display = 'none'; try { localStorage.setItem('gm_tut', '1'); } catch (e) {} }
+    else if (a === 'garage') { const g = $('#gmGarage'); g.style.display = g.style.display === 'none' ? 'block' : 'none'; gmBadges(); gmRides(); gmLogPaint(); }
     else if (a.indexOf('ride:') === 0) { const v = VEHS.find((x) => x.id === a.slice(5)), L = gmLevel(SYNA.hs.score || 0).lv; if (v && L >= v.lv) { SYN.vehicle = v.id; try { localStorage.setItem('gm_veh', v.id); } catch (e) {} SYN.msg = v.emoji + ' ' + v.name + ' ready!'; } else if (v) SYN.msg = '🔒 Reach level ' + v.lv + ' to unlock the ' + v.name + '.'; gmRides(); }
     else if (a === 'fit') { SYN.range = SYN.range >= 300 ? 60 : 600; }
     else if (a === 'rot') { try { const p = document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : null; Promise.resolve(p).then(() => screen.orientation.lock('landscape')).catch(() => { SYN.msg = 'Turn your phone sideways (switch off rotation lock).'; }); } catch (e) { SYN.msg = 'Turn your phone sideways (switch off rotation lock).'; } }
-    else if (a === 'rise' || a === 'fall') { if (SYN.money === 'dv') dvTrade('rf', a); else synBuy(a); }
+    else if (a === 'rise' || a === 'fall') { if (gmCapBlock()) return; if (SYN.money === 'dv') dvTrade('rf', a); else synBuy(a); }
     else if (a.indexOf('stake:') === 0) { $('#synStake').value = a.slice(6); gmFill(true); }
     else if (a.indexOf('ticks:') === 0) { $('#synTicks').value = a.slice(6); gmFill(true); }
     else if (a.indexOf('close:') === 0) dvSell(a.slice(6));
@@ -1505,11 +1635,13 @@ SYN.gm = false; SYN.gmT = 0;
 })();
 function gmOpen() {
   SYN.gm = true; $('#gm').style.display = 'flex'; document.body.style.overflow = 'hidden';
+  try { SYN.music = localStorage.getItem('gm_music') === '1'; SYN.mTrack = +localStorage.getItem('gm_track') || 0; SYN.mVol = localStorage.getItem('gm_mvol') == null ? 1 : +localStorage.getItem('gm_mvol'); SYN.gmCap = localStorage.getItem('gm_cap') === '1'; SYN.hard = localStorage.getItem('gm_hard') === '1'; if (!localStorage.getItem('gm_tut')) $('#gmTut').style.display = 'block'; } catch (e) {}
+  clearInterval(SYN.mTimer); SYN.mTimer = setInterval(gmMusic, 115); gmDayBonus();
   if (SYN.money === 'dv') dvConnect();
   if (!SYN.sel && SYN.syms.length) SYN.sel = SYN.syms[0];
   gmRideLoad(); gmFill(true); gmRides(); gameStart();
 }
-function gmClose() { try { screen.orientation.unlock(); if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {} SYN.gm = false; $('#gm').style.display = 'none'; document.body.style.overflow = ''; synEngineStop(); }
+function gmClose() { try { screen.orientation.unlock(); if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {} SYN.gm = false; clearInterval(SYN.mTimer); $('#gm').style.display = 'none'; document.body.style.overflow = ''; synEngineStop(); }
 function gmFill(force) {
   const st = parseFloat($('#synStake').value) || 10, tk = $('#synTicks'), cur = tk ? tk.value : '5';
   const chip = (a, label, on) => '<button data-gm="' + a + '" style="padding:10px 14px;border-radius:12px;border:2px solid ' + (on ? '#38bdf8' : '#334155') + ';background:' + (on ? '#0c4a6e' : '#111c2b') + ';color:#e6edf3;font-weight:700">' + label + '</button>';
@@ -1523,18 +1655,22 @@ function gmHud(ts) {
   $('#gmName').textContent = gmWorld(s);
   $('#gmBal').textContent = dv ? (DV.ok ? '🪙 ' + Math.round(DV.bal).toLocaleString() : 'Loading…') : '🪙 ' + Math.round(SYNA.cash).toLocaleString();
   const L = gmLevel(h.score || 0);
-  if (SYN.lastLv && L.lv > SYN.lastLv) { SYN.lvlAt = Date.now(); SYN.lvlName = L.name; try { navigator.vibrate && navigator.vibrate([40, 40, 80]); synBeep('win'); } catch (e) {} }
+  if (SYN.lastLv && L.lv > SYN.lastLv) { SYN.lvlAt = Date.now(); SYN.lvlName = L.name; try { navigator.vibrate && navigator.vibrate([40, 40, 80]); synBeep('level'); } catch (e) {} }
   if (SYN.lastLv && L.lv > SYN.lastLv) { const nv = VEHS.filter((v) => v.lv === L.lv)[0]; if (nv) SYN.msg = '🔓 New ride unlocked: ' + nv.emoji + ' ' + nv.name + '!'; gmRides(); }
   SYN.lastLv = L.lv;
   $('#gmScore').innerHTML = '⭐ Lv ' + L.lv + ' ' + L.name + ' · 🔥 ' + (h.streak || 0) + ' <span class="dim">score ' + (h.score || 0) + '</span>';
+  if (!dv && SYNA.cash < 1 && !SYNA.trades.some((t) => t.status === 'open') && !SYN.fuelWarn) { SYN.fuelWarn = 1; gmBanner('⛽ Out of coins! Open the Garage to refuel.'); SYN.msg = '⛽ Out of coins - open 🎒 Garage > Refuel coins.'; } else if (SYNA.cash >= 1) SYN.fuelWarn = 0;
   const D = gmDaily();
-  $('#gmMis').innerHTML = GM_MIS.map((m) => { const dn = D.done[m.id], v = Math.min(m.n, D[m.key] || 0); return '<span style="white-space:nowrap;padding:4px 9px;border-radius:12px;background:' + (dn ? '#064e3b' : '#111c2b') + ';border:1px solid ' + (dn ? '#34d399' : '#26364a') + '">' + (dn ? '✅ ' : '🎯 ') + m.txt + ' ' + v + '/' + m.n + '</span>'; }).join('');
+  { const eg = gmEdge(gmAllRows()); $('#gmEdge').innerHTML = '⚖️ ' + gmEdgeText(eg) + (SYN.hard ? ' · 💪 max bet ' + gmHardCap() : ''); }
+  const T2 = gmTestState(), tChip = T2 && !T2.done ? '<span style="white-space:nowrap;padding:4px 9px;border-radius:12px;background:#0b2a3a;border:1px solid #22d3ee">🧪 Test ' + Math.min(T2.n, gmAllRows().filter((t) => (t.t || 0) >= T2.ts).length) + '/' + T2.n + '</span>' : '';
+  const Lf2 = gmLS('gm_life', {}), stg = Lf2.stage || 0, stA = STAGE_AT[Math.min(stg, STAGE_AT.length - 1)], stP = stg >= STAGE_AT.length ? stA : Math.min(stA, Lf2.wins || 0);
+  $('#gmMis').innerHTML = '<span style="white-space:nowrap;padding:4px 9px;border-radius:12px;background:#2a1f05;border:1px solid #fbbf24">🏔 Stage ' + (stg + 1) + ': land ' + stP + '/' + stA + '</span>' + tChip + GM_MIS.map((m) => { const dn = D.done[m.id], v = Math.min(m.n, D[m.key] || 0); return '<span style="white-space:nowrap;padding:4px 9px;border-radius:12px;background:' + (dn ? '#064e3b' : '#111c2b') + ';border:1px solid ' + (dn ? '#34d399' : '#26364a') + '">' + (dn ? '✅ ' : '🎯 ') + m.txt + ' ' + v + '/' + m.n + '</span>'; }).join('');
   const xb = $('#gmXpBar'); if (xb) xb.style.width = Math.max(2, Math.min(100, L.pct)).toFixed(0) + '%';
   $('#gmMsg').textContent = gmSkin(SYN.msg || '');
   const st = parseFloat($('#synStake').value) || 0, n = parseInt($('#synTicks').value, 10) || 5;
   synAskPay();
   const a = SYN.pay[synPayKey(s, 'CALL', st, n)], b = SYN.pay[synPayKey(s, 'PUT', st, n)], ok = (x) => x && x.payout && Date.now() - x.at < 60000;
-  $('#gmPay').textContent = ok(a) && ok(b) ? 'Win: +' + Math.round(a.payout - st) + ' 🪙 (climb) or +' + Math.round(b.payout - st) + ' 🪙 (dive)' : 'Win: about +' + Math.round(st * (SYN_PAYOUT - 1)) + ' 🪙';
+  $('#gmPay').textContent = ok(a) && ok(b) ? 'Win: +' + Math.round(a.payout - st - (SYN.hard && SYN.money !== 'dv' ? 0.05 * st : 0)) + ' 🪙 (climb) or +' + Math.round(b.payout - st - (SYN.hard && SYN.money !== 'dv' ? 0.05 * st : 0)) + ' 🪙 (dive)' : 'Win: about +' + Math.round(st * (SYN_PAYOUT - 1 - (SYN.hard && SYN.money !== 'dv' ? 0.05 : 0))) + ' 🪙';
   const rows = [];
   SYNA.trades.filter((t) => t.status === 'open').forEach((t) => rows.push('<div>' + (t.side === 'rise' ? '▲' : '▼') + ' 🪙 ' + t.stake + ' · ' + (t.entry == null ? 'taking off…' : 'jump ' + t.seen + ' of ' + t.n) + '<div class="bar"><i style="width:' + (t.entry == null ? 0 : 100 * t.seen / t.n) + '%"></i></div></div>'));
   SYNA.dv.filter((t) => t.status === 'open').forEach((t) => rows.push('<div>' + (t.side === 'rise' || t.side === 'up' ? '▲' : '▼') + ' 🪙 ' + t.stake + ' · live <span class="' + cls(t.live) + '">' + gmSkin(signed(t.live)) + '</span>' + (t.kind === 'mult' ? ' <button class="mini" data-gm="close:' + t.id + '">Close</button>' : '') + '</div>'));
