@@ -70,7 +70,7 @@
 </section>
 <section id="tab-synth" hidden>
 <h2>Synthetic indices <span class="dim">· fake money, live Deriv prices</span></h2>
-<button class="act" data-syn="gm" style="margin:0 0 10px">🎮 Game mode</button>
+<button class="act" data-syn="gm" style="margin:0 0 10px">🎮 Game mode</button><button class="act" data-syn="arc" style="margin:0 0 10px 8px">🕹 Arcade</button>
 <div class="card" id="synTop"></div>
 <h2>Hunter rank</h2>
 <div class="card" id="synRank"></div>
@@ -1677,6 +1677,283 @@ function gmHud(ts) {
   $('#gmOpen').innerHTML = rows.join('');
   const sb = $('#gmSnd'); if (sb) sb.textContent = SYN.sound ? '🔊' : '🔇';
 }
+// ===== ARCADE: three extra games (Sky Dash, Reaction Rush, Free Flight practice) =====
+const ARC = {g: null, raf: 0, t0: 0, last: 0, st: null};
+function arcLS() { const o = arcLS0(); o.dig = o.dig || {n: 0, w: 0}; o.gate = o.gate || {n: 0, w: 0}; o.zone = o.zone || {best: 0, plays: 0}; return o; }
+function arcLS0() { return gmLS('arc_v1', {sky: {best: 0, plays: 0}, rr: {best: 0, plays: 0}, free: {n: 0, w: 0, best: 0, cur: 0}, dig: {n: 0, w: 0}, gate: {n: 0, w: 0}, zone: {best: 0, plays: 0}}); }
+function arcSave(o) { try { localStorage.setItem('arc_v1', JSON.stringify(o)); } catch (e) {} }
+function arcXp(want) {   // small XP from arcade games, capped per day so it cannot be farmed
+  const D = gmDaily(), left = Math.max(0, 60 - (D.arcxp || 0)), g = Math.min(want, left); if (g <= 0) return 0;
+  D.arcxp = (D.arcxp || 0) + g; try { localStorage.setItem('gm_daily', JSON.stringify(D)); } catch (e) {}
+  SYNA.hs.score = (SYNA.hs.score || 0) + g; SYNA.hs.best = Math.max(SYNA.hs.best || 0, SYNA.hs.score); synSave(); return g;
+}
+(function () {
+  const d = document.createElement('div'); d.id = 'arc';
+  d.style.cssText = 'display:none;position:fixed;inset:0;z-index:55;background:#070d18;color:#e6edf3;flex-direction:column';
+  d.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px"><button class="mini" data-arc="back" style="margin:0">←</button><b id="arcTitle" style="flex:1;text-align:center">🕹 Arcade</b><span id="arcBest" class="dim" style="font-size:12px;min-width:60px;text-align:right"></span></div>' +
+    '<div id="arcMenu" style="flex:1;overflow-y:auto;padding:10px 14px"></div>' +
+    '<div id="arcStage" style="display:none;flex:1;min-height:0;flex-direction:column"><div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center"><canvas id="arcCv" width="720" height="1280" style="max-width:100%;max-height:100%;aspect-ratio:9/16;touch-action:none;background:#0b1626"></canvas></div><div id="arcBar" style="padding:8px 12px 14px"></div></div>';
+  document.body.appendChild(d);
+  d.addEventListener('click', (e) => { const b = e.target.closest('[data-arc]'); if (!b) return; arcAct(b.getAttribute('data-arc')); });
+  d.querySelector('#arcCv').addEventListener('pointerdown', (e) => { e.preventDefault(); arcTap(e); });
+})();
+function arcOpen() { $('#arc').style.display = 'flex'; document.body.style.overflow = 'hidden'; arcMenu(); }
+function arcClose() { arcStop(); $('#arc').style.display = 'none'; document.body.style.overflow = ''; }
+function arcStop() { cancelAnimationFrame(ARC.raf); ARC.raf = 0; ARC.g = null; }
+function arcMenu() {
+  arcStop(); const S = arcLS();
+  $('#arcTitle').textContent = '🕹 Arcade'; $('#arcBest').textContent = ''; $('#arcStage').style.display = 'none'; $('#arcMenu').style.display = 'block';
+  const card = (id, e, n, t, b) => '<button data-arc="play:' + id + '" style="display:block;width:100%;text-align:left;margin:0 0 12px;padding:16px;border-radius:18px;border:1px solid #1e3a5f;background:linear-gradient(135deg,#0f2742,#1b1440);color:#e6edf3"><div style="font-size:34px">' + e + '</div><div style="font-size:18px;font-weight:800;margin:4px 0">' + n + '</div><div class="dim" style="font-size:13px">' + t + '</div><div style="margin-top:6px;font-size:13px;color:#fde68a">' + b + '</div></button>';
+  const F = S.free;
+  $('#arcMenu').innerHTML = card('sky', '🚀', 'Sky Dash', 'Tap to fly through the gaps. How far can you go?', '🏆 Best ' + S.sky.best + ' · played ' + S.sky.plays) +
+    card('rr', '⚡', 'Reaction Rush', '30 seconds. Tap the glowing orbs before they fade.', '🏆 Best ' + S.rr.best + ' · played ' + S.rr.plays) +
+    card('free', '🧭', 'Free Flight', 'Real flights on the live world, no coins at stake. Boost or swoop and see how often you land.', '✈️ ' + F.n + ' flown · ' + (F.n ? Math.round(100 * F.w / F.n) : 0) + '% landed') +
+    card('dig', '🔢', 'Digit Duel', 'Guess the last digit of the next jump: even or odd, over or under. Pure chance, so you will see what 50% really looks like.', '🎲 ' + S.dig.n + ' played · ' + (S.dig.n ? Math.round(100 * S.dig.w / S.dig.n) : 0) + '% right') +
+    card('gate', '🏴', 'Gate Crash', 'A gate appears ahead. Will your ride reach it within 10 jumps? Near gates are easy to reach, far gates rarely.', '🎯 ' + S.gate.n + ' played · ' + (S.gate.n ? Math.round(100 * S.gate.w / S.gate.n) : 0) + '% right') +
+    card('zone', '🧗', 'Zone Runner', 'Stay inside the safe zone jump after jump and your run grows. Bank it before a jump breaks out and you lose it.', '🏆 Best bank ' + S.zone.best) +
+    '<p class="dim" style="font-size:12px">Arcade games give a little XP (up to 60 a day) towards your level.</p>';
+}
+function arcAct(a) {
+  if (a === 'back') { if (ARC.g) arcMenu(); else arcClose(); return; }
+  if (a.indexOf('play:') === 0) arcStart(a.slice(5));
+  else if (a === 'again') arcStart(ARC.g);
+  else if (a === 'menu') arcMenu();
+  else if (a === 'boost' || a === 'swoop') arcFreeGo(a);
+  else if (a.indexOf('dig:') === 0) arcDigPick(a.slice(4));
+  else if (a.indexOf('gate:') === 0) arcGatePick(a.slice(5));
+  else if (a === 'zone:go') arcZoneGo();
+  else if (a === 'zone:bank') arcZoneBank();
+  else if (a.indexOf('world:') === 0) { const L = SYN.syms || [], i = L.indexOf(SYN.sel); if (L.length) { SYN.sel = L[(i + (+a.slice(6)) + L.length) % L.length]; arcStart(ARC.g); } }
+  else if (a.indexOf('len:') === 0) { ARC.st.len = +a.slice(4); arcBar(); }
+}
+function arcStart(g) {
+  ARC.g = g; $('#arcMenu').style.display = 'none'; $('#arcStage').style.display = 'flex';
+  const th = GM_THEMES[gmHash(SYN.sel || g) % GM_THEMES.length], S = arcLS();
+  ARC.st = {th: th, t: 0, over: false, score: 0, len: 3, msg: '', stars: []};
+  for (let i = 0; i < 50; i++) ARC.st.stars.push([Math.random() * 360, Math.random() * 400, Math.random()]);
+  if (g === 'sky') { Object.assign(ARC.st, {y: 300, vy: 0, pipes: [], spawn: 0, started: false}); $('#arcTitle').textContent = '🚀 Sky Dash'; $('#arcBest').textContent = 'Best ' + S.sky.best; }
+  if (g === 'rr') { Object.assign(ARC.st, {orbs: [], spawn: 0, left: 30, combo: 0, hits: 0, miss: 0}); $('#arcTitle').textContent = '⚡ Reaction Rush'; $('#arcBest').textContent = 'Best ' + S.rr.best; }
+  if (g === 'free') { Object.assign(ARC.st, {open: null, trail: [], lastPx: null}); $('#arcTitle').textContent = '🧭 Free Flight'; $('#arcBest').textContent = ''; }
+  if (g === 'dig') { Object.assign(ARC.st, {digit: null, pick: null, flash: null}); $('#arcTitle').textContent = '🔢 Digit Duel'; }
+  if (g === 'gate') { Object.assign(ARC.st, {open: null, trail: [], flash: null}); $('#arcTitle').textContent = '🏴 Gate Crash'; }
+  if (g === 'zone') { Object.assign(ARC.st, {run: null, bank: 0, flash: null, lastMv: 0}); $('#arcTitle').textContent = '🧗 Zone Runner'; }
+  arcBar(); ARC.last = performance.now(); cancelAnimationFrame(ARC.raf); ARC.raf = requestAnimationFrame(arcLoop);
+}
+function arcBar() {
+  const g = ARC.g, st = ARC.st, bar = $('#arcBar');
+  if (g === 'sky') bar.innerHTML = '<div class="dim" style="text-align:center;font-size:13px">Tap the screen to fly up</div>';
+  else if (g === 'rr') bar.innerHTML = '<div class="dim" style="text-align:center;font-size:13px">Tap the orbs. Missing a tap or letting one fade breaks your combo.</div>';
+  else if (g === 'dig' || g === 'gate' || g === 'zone') {
+    const wr = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><button class="mini" data-arc="world:-1" style="margin:0">◀</button><span class="dim" style="font-size:12px">' + gmWorld(SYN.sel) + '</span><button class="mini" data-arc="world:1" style="margin:0">▶</button></div>';
+    const bt = (id, t, c1, c2) => '<button data-arc="' + id + '" style="flex:1;padding:14px 4px;font-size:16px;font-weight:900;border:0;border-radius:18px;background:linear-gradient(135deg,' + c1 + ',' + c2 + ');color:#06121a">' + t + '</button>';
+    if (g === 'dig') bar.innerHTML = wr + '<div style="display:flex;gap:8px">' + bt('dig:even', 'EVEN', '#22d3ee', '#38bdf8') + bt('dig:odd', 'ODD', '#f472b6', '#c084fc') + '</div><div style="display:flex;gap:8px;margin-top:8px">' + bt('dig:over', 'OVER 4', '#fde047', '#fb923c') + bt('dig:under', 'UNDER 5', '#86efac', '#34d399') + '</div><div class="dim" id="arcStat" style="font-size:12px;margin-top:8px;text-align:center"></div>';
+    if (g === 'gate') bar.innerHTML = wr + '<div style="display:flex;gap:8px">' + bt('gate:touch', '🏴 REACHES IT', '#22d3ee', '#10b981') + bt('gate:no', '🛑 FALLS SHORT', '#f472b6', '#a855f7') + '</div><div class="dim" id="arcStat" style="font-size:12px;margin-top:8px;text-align:center"></div>';
+    if (g === 'zone') bar.innerHTML = wr + '<div style="display:flex;gap:8px">' + bt('zone:go', '▶ START RUN', '#22d3ee', '#10b981') + bt('zone:bank', '💰 BANK IT', '#fde047', '#fb923c') + '</div><div class="dim" id="arcStat" style="font-size:12px;margin-top:8px;text-align:center"></div>';
+    arcStat2();
+  }
+  else if (g === 'free') {
+    const F = arcLS().free, len = [2, 3, 5].map((n) => '<button class="mini" data-arc="len:' + n + '" style="margin:0;' + (st.len === n ? 'border-color:#fde047' : '') + '">⚡ ' + n + '</button>').join('');
+    bar.innerHTML = '<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><span class="dim" style="font-size:12px">Flight length</span>' + len + '<span style="flex:1"></span><span id="arcFreeMsg" style="font-size:12px"></span></div>' +
+      '<div style="display:flex;gap:12px"><button data-arc="boost" style="flex:1;padding:16px 0;font-size:19px;font-weight:900;border:0;border-radius:20px;background:linear-gradient(135deg,#22d3ee,#10b981);color:#03130f;box-shadow:0 5px 0 #0b6b55">🚀 BOOST</button><button data-arc="swoop" style="flex:1;padding:16px 0;font-size:19px;font-weight:900;border:0;border-radius:20px;background:linear-gradient(135deg,#f472b6,#a855f7);color:#fff;box-shadow:0 5px 0 #6b21a8">🪂 SWOOP</button></div>' +
+      '<div class="dim" id="arcFreeStat" style="font-size:12px;margin-top:8px;text-align:center"></div>';
+    arcFreeStat();
+  }
+}
+function arcFreeStat() {
+  const F = arcLS().free, el = $('#arcFreeStat'); if (!el) return;
+  if (!F.n) { el.textContent = 'No coins at stake. 50% is what a coin flip gives you.'; return; }
+  const p = F.w / F.n, z = 1.96, den = 1 + z * z / F.n, c = p + z * z / (2 * F.n), r = z * Math.sqrt(p * (1 - p) / F.n + z * z / (4 * F.n * F.n));
+  el.textContent = F.n + ' flights · landed ' + Math.round(100 * p) + '% (true range ' + Math.round(100 * (c - r) / den) + '–' + Math.round(100 * Math.min(1, (c + r) / den)) + '%) · a coin flip is 50% · best combo ' + F.best;
+}
+function arcFreeGo(side) {
+  const st = ARC.st; if (st.open) { $('#arcFreeMsg').textContent = 'Flight in progress…'; return; }
+  if (SYN.px[SYN.sel] == null) { $('#arcFreeMsg').textContent = 'Waiting for the world…'; return; }
+  st.open = {side: side, n: st.len, seen: 0, entry: null}; st.lastPx = SYN.px[SYN.sel]; $('#arcFreeMsg').textContent = 'Taking off…';
+}
+function arcTap(e) {
+  const st = ARC.st; if (!st || !ARC.g) return;
+  const cv = $('#arcCv'), r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 360, y = (e.clientY - r.top) / r.height * 640;
+  if (ARC.g === 'sky') { if (st.over) { if (st.t - st.overAt > 0.5) arcStart('sky'); return; } st.started = true; st.vy = -400; try { navigator.vibrate && navigator.vibrate(8); } catch (x) {} synBeep && synBeep('tap'); }
+  if (ARC.g === 'rr') {
+    if (st.over) { if (st.t - st.overAt > 0.6) arcStart('rr'); return; }
+    let hit = -1; st.orbs.forEach((o, i) => { if (hit < 0 && Math.hypot(o.x - x, o.y - y) < o.r + 8) hit = i; });
+    if (hit >= 0) { const o = st.orbs.splice(hit, 1)[0]; st.combo++; st.hits++; st.score += 10 + Math.min(st.combo, 10) * 2; st.pops.push({x: o.x, y: o.y, t: 0, txt: '+' + (10 + Math.min(st.combo, 10) * 2)}); try { navigator.vibrate && navigator.vibrate(10); } catch (x2) {} synBeep && synBeep('tap'); }
+    else { st.combo = 0; st.miss++; }
+  }
+}
+function arcLoop(now) {
+  const g = ARC.g, st = ARC.st; if (!g || !st) return;
+  const dt = Math.min(0.05, (now - ARC.last) / 1000); ARC.last = now; st.t += dt;
+  const cv = $('#arcCv'), c = cv.getContext('2d'); c.setTransform(2, 0, 0, 2, 0, 0);
+  const th = st.th, sky = c.createLinearGradient(0, 0, 0, 640); sky.addColorStop(0, th.sky[0]); sky.addColorStop(1, th.sky[1]); c.fillStyle = sky; c.fillRect(0, 0, 360, 640);
+  st.stars.forEach((s, i) => { c.globalAlpha = 0.25 + 0.5 * Math.abs(Math.sin(st.t * 1.6 + i)); c.fillStyle = '#fff'; c.fillRect(s[0], s[1], 2, 2); }); c.globalAlpha = 1;
+  if (g === 'sky') arcSky(c, dt); else if (g === 'rr') arcRR(c, dt); else if (g === 'free') arcFree(c, dt); else if (g === 'dig') arcDig(c, dt); else if (g === 'gate') arcGate(c, dt); else arcZone(c, dt);
+  ARC.raf = requestAnimationFrame(arcLoop);
+}
+function arcText(c, t, x, y, size, col) { c.textAlign = 'center'; c.font = '800 ' + size + 'px sans-serif'; c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,.6)'; c.strokeText(t, x, y); c.fillStyle = col || '#fff'; c.fillText(t, x, y); c.textAlign = 'left'; }
+function arcEmoji() { const v = VEHS.find((x) => x.id === SYN.vehicle) || VEHS[0]; return v.emoji; }
+function arcSky(c, dt) {
+  const st = ARC.st;
+  if (!st.over) {
+    if (st.started) { st.vy += 1100 * dt; st.y += st.vy * dt; st.spawn -= dt; if (st.spawn <= 0) { st.spawn = 1.55; st.pipes.push({x: 380, gy: 170 + Math.random() * 300, passed: false}); } }
+    else st.y = 300 + Math.sin(st.t * 4) * 10;
+    const sp = Math.min(240, 130 + st.score * 4);
+    st.pipes.forEach((p) => { if (st.started) p.x -= sp * dt; if (!p.passed && p.x + 26 < 90) { p.passed = true; st.score++; synBeep && synBeep('mission'); } });
+    st.pipes = st.pipes.filter((p) => p.x > -60);
+    const gap = 78;
+    st.pipes.forEach((p) => { if (90 + 12 > p.x - 26 && 90 - 12 < p.x + 26 && (st.y - 12 < p.gy - gap || st.y + 12 > p.gy + gap)) arcSkyOver(); });
+    if (st.y > 640 - 30 || st.y < -20) arcSkyOver();
+  }
+  st.pipes.forEach((p) => { const gap = 78; c.fillStyle = '#2f855a'; c.fillRect(p.x - 26, 0, 52, p.gy - gap); c.fillRect(p.x - 26, p.gy + gap, 52, 640 - p.gy - gap); c.fillStyle = '#48bb78'; c.fillRect(p.x - 31, p.gy - gap - 14, 62, 14); c.fillRect(p.x - 31, p.gy + gap, 62, 14); });
+  c.fillStyle = th0(st); c.fillRect(0, 610, 360, 30);
+  c.save(); c.translate(90, st.y); c.rotate(Math.max(-0.5, Math.min(0.9, st.vy / 700))); c.font = '30px sans-serif'; c.textAlign = 'center'; c.fillText(arcEmoji(), 0, 10); c.restore();
+  arcText(c, String(st.score), 180, 80, 54);
+  if (!st.started && !st.over) arcText(c, 'TAP TO FLY', 180, 330, 26, '#67e8f9');
+  if (st.over) { arcText(c, 'CRASHED', 180, 250, 38, '#f87171'); arcText(c, 'Score ' + st.score, 180, 300, 28); arcText(c, st.msg, 180, 340, 18, '#fde047'); arcText(c, 'Tap to retry', 180, 390, 20, '#67e8f9'); }
+}
+function th0(st) { return st.th.hill[1]; }
+function arcSkyOver() {
+  const st = ARC.st; if (st.over) return; st.over = true; st.overAt = st.t; try { navigator.vibrate && navigator.vibrate([30, 40, 60]); } catch (e) {} synBeep && synBeep('lose');
+  const S = arcLS(); S.sky.plays++; const nb = st.score > S.sky.best; if (nb) S.sky.best = st.score; arcSave(S);
+  const xp = arcXp(Math.floor(st.score / 3)); st.msg = (nb && st.score > 0 ? '🏆 New best! ' : '') + (xp ? '+' + xp + ' XP' : ''); $('#arcBest').textContent = 'Best ' + S.sky.best;
+}
+function arcRR(c, dt) {
+  const st = ARC.st; if (!st.pops) st.pops = [];
+  if (!st.over) {
+    st.left -= dt; st.spawn -= dt;
+    if (st.spawn <= 0) { st.spawn = Math.max(0.35, 0.7 - st.score / 900); st.orbs.push({x: 50 + Math.random() * 260, y: 120 + Math.random() * 420, r: 30 - Math.min(10, st.score / 120), born: st.t, life: Math.max(0.7, 1.5 - st.score / 600)}); }
+    st.orbs = st.orbs.filter((o) => { if (st.t - o.born > o.life) { st.combo = 0; return false; } return true; });
+    if (st.left <= 0) { st.over = true; st.overAt = st.t; const S = arcLS(); S.rr.plays++; const nb = st.score > S.rr.best; if (nb) S.rr.best = st.score; arcSave(S); const xp = arcXp(Math.floor(st.score / 60)); st.msg = (nb && st.score > 0 ? '🏆 New best! ' : '') + (xp ? '+' + xp + ' XP' : ''); $('#arcBest').textContent = 'Best ' + S.rr.best; synBeep && synBeep('level'); }
+  }
+  st.orbs.forEach((o) => { const age = (st.t - o.born) / o.life, rr = o.r * (1 - 0.35 * age), gl = c.createRadialGradient(o.x, o.y, 2, o.x, o.y, rr * 1.8); gl.addColorStop(0, 'rgba(103,232,249,' + (1 - age * 0.6) + ')'); gl.addColorStop(1, 'rgba(103,232,249,0)'); c.fillStyle = gl; c.beginPath(); c.arc(o.x, o.y, rr * 1.8, 0, 7); c.fill(); c.fillStyle = '#e0f7ff'; c.beginPath(); c.arc(o.x, o.y, rr * 0.6, 0, 7); c.fill(); });
+  st.pops = st.pops.filter((p) => { p.t += dt; c.globalAlpha = Math.max(0, 1 - p.t * 1.6); arcText(c, p.txt, p.x, p.y - p.t * 50, 22, '#fde047'); c.globalAlpha = 1; return p.t < 0.6; });
+  arcText(c, String(st.score), 180, 70, 46); arcText(c, Math.max(0, Math.ceil(st.left)) + 's', 320, 40, 22, '#67e8f9'); if (st.combo >= 2) arcText(c, '🔥 x' + st.combo, 60, 40, 22, '#fb923c');
+  if (st.over) { c.fillStyle = 'rgba(5,10,20,.6)'; c.fillRect(0, 180, 360, 230); arcText(c, 'TIME!', 180, 240, 38, '#67e8f9'); arcText(c, 'Score ' + st.score, 180, 290, 30); arcText(c, st.hits + ' hits · ' + st.miss + ' misses', 180, 322, 16, '#cbd5e1'); arcText(c, st.msg, 180, 354, 18, '#fde047'); arcText(c, 'Tap to play again', 180, 392, 18, '#67e8f9'); }
+}
+function arcFree(c, dt) {
+  const st = ARC.st, sel = SYN.sel, px = SYN.px[sel];
+  if (px != null && st.lastPx !== px) {   // a new tick arrived
+    st.trail.push(px); if (st.trail.length > 40) st.trail.shift();
+    if (st.open && st.lastPx != null) { if (st.open.entry == null) st.open.entry = px; else { st.open.seen++; } if (st.open.entry != null && st.open.seen >= st.open.n) arcFreeEnd(px); }
+    st.lastPx = px;
+  } else if (px != null && !st.trail.length) st.trail.push(px);
+  const tr = st.trail, mn = Math.min.apply(null, tr.concat([px || 0])), mx = Math.max.apply(null, tr.concat([px || 1])), rg = Math.max(1e-9, mx - mn), Y = (v) => 470 - (v - mn) / rg * 260;
+  c.fillStyle = '#0d2b1a'; c.beginPath(); c.moveTo(0, 640); tr.forEach((v, i) => c.lineTo(i / 39 * 300 + 30, Y(v) + 40)); c.lineTo(330, 640); c.fill();
+  tr.forEach((v, i) => { c.fillStyle = 'rgba(253,224,71,' + (0.15 + 0.7 * i / tr.length) + ')'; c.beginPath(); c.arc(i / 39 * 300 + 30, Y(v), 4, 0, 7); c.fill(); });
+  const cy = px == null ? 300 : Y(px), cx = Math.min(330, (tr.length - 1) / 39 * 300 + 30);
+  if (st.open && st.open.entry != null) { const ey = Y(st.open.entry), col = st.open.side === 'boost' ? '103,232,249' : '244,114,182'; c.fillStyle = 'rgba(' + col + ',.35)'; c.fillRect(0, ey - 8, 360, 16); arcText(c, '🏁 Checkpoint', 70, ey - 14, 14, 'rgb(' + col + ')'); }
+  c.font = '32px sans-serif'; c.textAlign = 'center'; c.fillText(arcEmoji(), cx, cy - 12); c.textAlign = 'left';
+  arcText(c, gmWorld(sel), 180, 50, 20, '#e6edf3');
+  if (st.open) { arcText(c, st.open.entry == null ? 'Taking off…' : 'Jump ' + st.open.seen + ' of ' + st.open.n, 180, 90, 18, '#67e8f9'); }
+  if (st.flash && st.t - st.flash.at < 2) { arcText(c, st.flash.txt, 180, 300, 36, st.flash.col); }
+  if (px == null) arcText(c, 'Waiting for the world…', 180, 300, 20, '#fde047');
+}
+function arcFreeEnd(px) {
+  const st = ARC.st, o = st.open, S = arcLS(), up = px > o.entry, dn = px < o.entry, win = o.side === 'boost' ? up : dn; st.open = null;
+  S.free.n++; if (win) { S.free.w++; S.free.cur++; S.free.best = Math.max(S.free.best, S.free.cur); } else S.free.cur = 0; arcSave(S);
+  const stall = !up && !dn;
+  st.flash = {at: st.t, txt: win ? '🎉 LANDED!' : stall ? 'Stalled on the line' : 'Fell short', col: win ? '#34d399' : '#f87171'};
+  try { navigator.vibrate && navigator.vibrate(win ? 25 : [20, 30, 40]); } catch (e) {} synBeep && synBeep(win ? 'win' : 'lose');
+  const xp = arcXp(1); const m = $('#arcFreeMsg'); if (m) m.textContent = xp ? '+' + xp + ' XP' : ''; arcFreeStat();
+}
+
+
+function arcTickIn(st) {   // returns {px, mv} when a new tick of the selected world has arrived
+  const sel = SYN.sel, px = SYN.px[sel]; if (px == null) return null;
+  const fl = (SYN.fl || {})[sel] || 0;
+  if (st.lastFl == null || st.sel !== sel) { st.lastFl = fl; st.prev = px; st.sel = sel; st.moves = []; return null; }
+  if (fl === st.lastFl) return null;
+  st.lastFl = fl; const mv = px - st.prev; st.prev = px; st.moves.push(Math.abs(mv)); if (st.moves.length > 80) st.moves.shift();
+  return {px: px, mv: mv};
+}
+function arcVol(st) { return st.moves && st.moves.length >= 15 ? st.moves.reduce((a, b) => a + b, 0) / st.moves.length : 0; }
+function arcStat2() {
+  const S = arcLS(), el = $('#arcStat'); if (!el) return;
+  const wil = (n, w) => { if (!n) return ''; const p = w / n, z = 1.96, den = 1 + z * z / n, c = p + z * z / (2 * n), r = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return ' (true range ' + Math.round(100 * (c - r) / den) + '–' + Math.round(100 * Math.min(1, (c + r) / den)) + '%)'; };
+  if (ARC.g === 'dig') el.textContent = S.dig.n ? S.dig.n + ' played · ' + Math.round(100 * S.dig.w / S.dig.n) + '% right' + wil(S.dig.n, S.dig.w) + ' · chance is 50%' : 'No coins at stake. Chance gives 50%.';
+  if (ARC.g === 'gate') el.textContent = S.gate.n ? S.gate.n + ' played · ' + Math.round(100 * S.gate.w / S.gate.n) + '% right' + wil(S.gate.n, S.gate.w) : 'Tip: far gates are reached less often than near ones.';
+  if (ARC.g === 'zone') el.textContent = 'Best bank ' + S.zone.best + ' · this session ' + (ARC.st ? ARC.st.bank : 0) + ' · each extra jump is riskier than the last';
+}
+function arcFlash(txt, col) { ARC.st.flash = {at: ARC.st.t, txt: txt, col: col}; }
+function arcWorldBanner(c) { arcText(c, gmWorld(SYN.sel), 180, 50, 20, '#e6edf3'); if (SYN.px[SYN.sel] == null) arcText(c, 'Waiting for the world…', 180, 300, 20, '#fde047'); }
+// ---- Digit Duel
+function arcDigPick(k) {
+  const st = ARC.st; if (!st || ARC.g !== 'dig' || st.pick || SYN.px[SYN.sel] == null) return;
+  st.pick = k; arcFlash('Waiting for the next jump…', '#67e8f9'); try { navigator.vibrate && navigator.vibrate(10); } catch (e) {} synBeep && synBeep('tap');
+}
+function arcDig(c, dt) {
+  const st = ARC.st, t = arcTickIn(st);
+  if (t) {
+    const dgt = +synFmt(SYN.sel, t.px).slice(-1); st.digit = dgt;
+    if (st.pick) {
+      const k = st.pick, win = k === 'even' ? dgt % 2 === 0 : k === 'odd' ? dgt % 2 === 1 : k === 'over' ? dgt >= 5 : dgt <= 4; st.pick = null;
+      const S = arcLS(); S.dig.n++; if (win) S.dig.w++; arcSave(S); arcFlash(win ? '🎉 Right!' : 'Wrong', win ? '#34d399' : '#f87171'); arcXp(win ? 1 : 0); arcStat2();
+      try { navigator.vibrate && navigator.vibrate(win ? 25 : [20, 30, 40]); } catch (e) {} synBeep && synBeep(win ? 'win' : 'lose');
+    }
+  }
+  arcWorldBanner(c);
+  const dg = st.digit == null ? '?' : String(st.digit), pulse = 1 + 0.04 * Math.sin(st.t * 4);
+  c.save(); c.translate(180, 280); c.scale(pulse, pulse); const gl = c.createRadialGradient(0, 0, 10, 0, 0, 120); gl.addColorStop(0, 'rgba(103,232,249,.45)'); gl.addColorStop(1, 'rgba(103,232,249,0)'); c.fillStyle = gl; c.beginPath(); c.arc(0, 0, 120, 0, 7); c.fill(); c.fillStyle = '#0f2742'; c.strokeStyle = '#67e8f9'; c.lineWidth = 5; c.beginPath(); c.arc(0, 0, 80, 0, 7); c.fill(); c.stroke(); c.restore();
+  arcText(c, dg, 180, 310, 96, '#fff'); arcText(c, 'last digit', 180, 410, 16, '#94a3b8');
+  if (st.pick) arcText(c, 'You picked ' + st.pick.toUpperCase().replace('OVER', 'OVER 4').replace('UNDER', 'UNDER 5'), 180, 460, 20, '#fde047');
+  if (st.flash && st.t - st.flash.at < 2.2) arcText(c, st.flash.txt, 180, 540, 32, st.flash.col);
+}
+// ---- Gate Crash
+function arcGatePick(k) {
+  const st = ARC.st; if (!st || ARC.g !== 'gate') return;
+  if (st.open) { arcFlash('Flight in progress…', '#67e8f9'); return; }
+  const v = arcVol(st), px = SYN.px[SYN.sel]; if (px == null || !v) { arcFlash('Collecting data… wait a moment', '#fde047'); return; }
+  const mult = [0.8, 1.3, 2.0][Math.floor(Math.random() * 3)], label = mult < 1 ? 'Near gate' : mult < 1.5 ? 'Middle gate' : 'Far gate', dir = Math.random() < 0.5 ? 1 : -1;
+  st.open = {pick: k, bar: px + dir * v * Math.sqrt(10) * mult, dir: dir, n: 10, seen: 0, label: label, start: px}; arcFlash(label + ' set', '#67e8f9'); synBeep && synBeep('tap');
+}
+function arcGate(c, dt) {
+  const st = ARC.st, t = arcTickIn(st);
+  if (t) {
+    st.trail.push(t.px); if (st.trail.length > 40) st.trail.shift();
+    const o = st.open;
+    if (o) {
+      o.seen++; const hit = o.dir > 0 ? t.px >= o.bar : t.px <= o.bar;
+      if (hit || o.seen >= o.n) { const win = o.pick === 'touch' ? hit : !hit, S = arcLS(); S.gate.n++; if (win) S.gate.w++; arcSave(S); arcFlash((hit ? 'Reached the gate! ' : 'Fell short. ') + (win ? '🎉 Right' : 'Wrong'), win ? '#34d399' : '#f87171'); arcXp(win ? 1 : 0); arcStat2(); st.open = null; try { navigator.vibrate && navigator.vibrate(win ? 25 : [20, 30, 40]); } catch (e) {} synBeep && synBeep(win ? 'win' : 'lose'); }
+    }
+  }
+  arcWorldBanner(c);
+  const tr = st.trail, px = SYN.px[SYN.sel]; if (!tr.length && px != null) tr.push(px);
+  const all = tr.concat(st.open ? [st.open.bar] : []), mn = Math.min.apply(null, all.concat([px || 0])), mx = Math.max.apply(null, all.concat([px || 1])), rg = Math.max(1e-9, mx - mn), Y = (v) => 520 - (v - mn) / rg * 340;
+  tr.forEach((v, i) => { c.fillStyle = 'rgba(253,224,71,' + (0.15 + 0.7 * i / tr.length) + ')'; c.beginPath(); c.arc(i / 39 * 280 + 30, Y(v), 4, 0, 7); c.fill(); });
+  const cx = Math.min(310, (tr.length - 1) / 39 * 280 + 30), cy = tr.length ? Y(tr[tr.length - 1]) : 300;
+  if (st.open) { const gy = Y(st.open.bar); c.fillStyle = 'rgba(251,191,36,.3)'; c.fillRect(0, gy - 8, 360, 16); arcText(c, '🏴 ' + st.open.label, 90, gy - 14, 15, '#fde047'); arcText(c, 'Jump ' + st.open.seen + ' of ' + st.open.n + ' · you said: ' + (st.open.pick === 'touch' ? 'reaches it' : 'falls short'), 180, 90, 15, '#67e8f9'); }
+  c.font = '32px sans-serif'; c.textAlign = 'center'; c.fillText(arcEmoji(), cx, cy - 10); c.textAlign = 'left';
+  if (!st.open && !(st.flash && st.t - st.flash.at < 2.2)) arcText(c, arcVol(st) ? 'Pick: will it reach the gate?' : 'Collecting data…', 180, 120, 17, '#cbd5e1');
+  if (st.flash && st.t - st.flash.at < 2.2) arcText(c, st.flash.txt, 180, 300, 26, st.flash.col);
+}
+// ---- Zone Runner
+function arcZoneVal(n) { return Math.round(10 * (Math.pow(1.12, n) - 1)); }
+function arcZoneGo() {
+  const st = ARC.st; if (!st || ARC.g !== 'zone' || st.run) return;
+  const v = arcVol(st); if (!v) { arcFlash('Collecting data… wait a moment', '#fde047'); return; }
+  st.run = {steps: 0, band: v * 1.6}; const S = arcLS(); S.zone.plays++; arcSave(S); arcFlash('Run started', '#67e8f9'); synBeep && synBeep('tap');
+}
+function arcZoneBank() {
+  const st = ARC.st; if (!st || ARC.g !== 'zone' || !st.run) return;
+  const val = arcZoneVal(st.run.steps); st.bank += val; const S = arcLS(); S.zone.best = Math.max(S.zone.best, st.bank); arcSave(S);
+  const xp = arcXp(Math.floor(val / 8)); arcFlash('💰 Banked +' + val + (xp ? ' · +' + xp + ' XP' : ''), '#fde047'); st.run = null; synBeep && synBeep('mission'); arcStat2();
+}
+function arcZone(c, dt) {
+  const st = ARC.st, t = arcTickIn(st);
+  if (t) {
+    st.lastMv = st.run ? Math.abs(t.mv) / st.run.band : 0;
+    if (st.run) { if (Math.abs(t.mv) <= st.run.band) { st.run.steps++; synBeep && synBeep('tap'); } else { const lost = arcZoneVal(st.run.steps); arcFlash('💥 Out of the zone! Lost ' + lost, '#f87171'); st.run = null; try { navigator.vibrate && navigator.vibrate([30, 40, 70]); } catch (e) {} synBeep && synBeep('lose'); arcStat2(); } }
+  }
+  arcWorldBanner(c);
+  const run = st.run, steps = run ? run.steps : 0, val = arcZoneVal(steps);
+  c.strokeStyle = run ? 'rgba(103,232,249,.7)' : 'rgba(148,163,184,.4)'; c.lineWidth = 4; c.setLineDash([10, 8]); c.strokeRect(60, 190, 240, 220); c.setLineDash([]);
+  const pulse = 1 + 0.05 * Math.sin(st.t * 5); c.save(); c.translate(180, 300); c.scale(pulse, pulse); c.font = '56px sans-serif'; c.textAlign = 'center'; c.fillText(arcEmoji(), 0, 18); c.restore();
+  arcText(c, run ? String(val) : '–', 180, 150, 60, run ? '#fde047' : '#64748b'); arcText(c, run ? steps + ' jumps in the zone' : 'Tap START RUN', 180, 450, 18, '#cbd5e1');
+  if (run) { const w = Math.min(1, st.lastMv); c.fillStyle = '#1e293b'; c.fillRect(60, 480, 240, 14); c.fillStyle = w < 0.7 ? '#34d399' : '#fb923c'; c.fillRect(60, 480, 240 * w, 14); arcText(c, 'last jump vs zone edge', 180, 520, 13, '#94a3b8'); }
+  arcText(c, 'Banked this session: ' + st.bank, 180, 580, 17, '#fde047');
+  if (st.flash && st.t - st.flash.at < 2.4) arcText(c, st.flash.txt, 180, 250, 26, st.flash.col);
+}
+
 function gameStart() { if (!SYN.gameRun) { SYN.gameRun = true; SYN.gl = 0; requestAnimationFrame(gameLoop); } }
 
 $('#tab-synth').addEventListener('pointerdown', synCursor);
@@ -1694,6 +1971,7 @@ $('#tab-synth').addEventListener('click', (ev) => {
   else if (a === 'snd') synAudio(!SYN.sound);
   else if (a.indexOf('stk:') === 0) { $('#synStake').value = a.slice(4); }
   else if (a === 'gm') gmOpen();
+  else if (a === 'arc') arcOpen();
   else if (a === 'lock') { SYNA.lock = !SYNA.lock; synSave(); }
   else if (a === 'veh') SYN.vehicle = SYN.vehicle === 'car' ? 'plane' : 'car';
   else if (a.indexOf('v:') === 0) SYN.view = a.slice(2);
