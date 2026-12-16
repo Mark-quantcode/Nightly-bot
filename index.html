@@ -1707,7 +1707,7 @@ function arcMenu() {
   const card = (id, e, n, t, b) => '<button data-arc="play:' + id + '" style="display:block;width:100%;text-align:left;margin:0 0 12px;padding:16px;border-radius:18px;border:1px solid #1e3a5f;background:linear-gradient(135deg,#0f2742,#1b1440);color:#e6edf3"><div style="font-size:34px">' + e + '</div><div style="font-size:18px;font-weight:800;margin:4px 0">' + n + '</div><div class="dim" style="font-size:13px">' + t + '</div><div style="margin-top:6px;font-size:13px;color:#fde68a">' + b + '</div></button>';
   const F = S.free;
   const dOn = SYN.money === 'dv', dTxt = dOn ? (DV.ok ? 'Connected · demo balance $' + (+DV.bal).toFixed(2) : (DV.err || 'Connecting to your Deriv demo account…')) : 'Off: every game is free practice.';
-  $('#arcMenu').innerHTML = '<div style="margin:0 0 12px;padding:12px;border-radius:16px;border:1px solid ' + (dOn ? '#10b981' : '#334155') + ';background:#0b1626"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b>🔗 Demo link</b><button class="mini" data-arc="demo:toggle" style="margin:0">' + (dOn ? 'On' : 'Off') + '</button></div><div class="dim" style="font-size:12px;margin-top:4px">' + dTxt + '</div>' + (dOn ? '<div class="dim" style="font-size:12px;margin-top:4px">Digit Duel, Gate Crash, Free Flight, Fish Pond, Lucky Wheel, Tower Climb and Rocket Rally place real contracts on your Deriv DEMO account (never a real one). The other games stay free practice.</div>' : '') + '</div>' + card('sky', '🚀', 'Sky Dash', 'Tap to fly through the gaps. How far can you go?', '🏆 Best ' + S.sky.best + ' · played ' + S.sky.plays) +
+  $('#arcMenu').innerHTML = '<div style="margin:0 0 12px;padding:12px;border-radius:16px;border:1px solid ' + (dOn ? '#10b981' : '#334155') + ';background:#0b1626"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b>🔗 Demo link</b><button class="mini" data-arc="demo:toggle" style="margin:0">' + (dOn ? 'On' : 'Off') + '</button></div><div class="dim" style="font-size:12px;margin-top:4px">' + dTxt + '</div>' + (dOn ? '<div class="dim" style="font-size:12px;margin-top:4px">Digit Duel, Gate Crash, Free Flight, Fish Pond, Lucky Wheel, Tower Climb, Rocket Rally and Archery place real contracts on your Deriv DEMO account (never a real one). The other games stay free practice.</div>' : '') + '</div>' + card('sky', '🚀', 'Sky Dash', 'Tap to fly through the gaps. How far can you go?', '🏆 Best ' + S.sky.best + ' · played ' + S.sky.plays) +
     card('rr', '⚡', 'Reaction Rush', '30 seconds. Tap the glowing orbs before they fade.', '🏆 Best ' + S.rr.best + ' · played ' + S.rr.plays) +
     card('free', '🧭', 'Free Flight', 'Real flights on the live world, no coins at stake. Boost or swoop and see how often you land.', '✈️ ' + F.n + ' flown · ' + (F.n ? Math.round(100 * F.w / F.n) : 0) + '% landed') +
     card('dig', '🔢', 'Digit Duel', 'Guess the last digit of the next jump: even or odd, over or under. Pure chance, so you will see what 50% really looks like.', '🎲 ' + S.dig.n + ' played · ' + (S.dig.n ? Math.round(100 * S.dig.w / S.dig.n) : 0) + '% right') +
@@ -2075,6 +2075,7 @@ function arcMoreCards(card, S) {
   return card('tower', '🗼', 'Tower Climb', 'Stack floors as high as you dare. Cash out before the tower wobbles and falls. The more floors, the shakier it gets.', '🏆 Best ' + (M('tower').best || 0) + ' · ' + (M('tower').plays || 0) + ' climbs') +
     card('wheel', '🎡', 'Lucky Wheel', 'Spin the neon wheel. Ten slots, one real number from the live market. Pick even, odd, low, high or a lucky slot.', '🍀 ' + (M('wheel').n || 0) + ' spins · ' + arcPct(M('wheel')) + ' right') +
     card('rocket', '🚀', 'Rocket Rally', 'Your rocket gets faster the longer you hold. Eject for the prize before it crashes.', '🏆 Best ' + (M('rocket').best || 0) + ' · ' + (M('rocket').plays || 0) + ' flights') +
+    card('archery', '🏹', 'Archery', 'A random number sits in the bull\'s-eye. Pull the bow and call it: will the arrow land on a higher or a lower number?', '🎯 ' + (M('archery').n || 0) + ' shots · ' + arcPct(M('archery')) + ' hit') +
     card('duel', '⚔️', 'Duel Mode', 'You against a cheeky robot rival, same flight at the same moment. First to win the match gets bragging rights.', '🤖 Won ' + (M('duel').w || 0) + ' of ' + (M('duel').n || 0) + ' matches') +
     card('streak', '🎯', 'Streak Challenge', 'Call the next move again and again. How long can you keep a streak alive? Watch how fast luck runs out.', '🔥 Best streak ' + (M('streak').best || 0)) +
     card('pin', '🎱', 'Price Pinball', 'Drop the ball and let the real market push it around. Land it in the high-score slots.', '🏆 Best ' + (M('pin').best || 0)) +
@@ -2095,29 +2096,54 @@ ARCA.tower = (a) => {
       run.demo = true; arcFlash('Sending to demo…', '#67e8f9');
       arcDemo({contract_type: 'ACCU', growth_rate: 0.03}, 'tower', (t) => {
         const s2 = arcM('tower', {best: 0, plays: 0}); if (t.pnl > 0) s2.m.tower.best = Math.max(s2.m.tower.best, Math.round(t.pnl)); arcSave(s2); arcXp(t.pnl > 0 ? 1 : 0);
-        if (ARC.g === 'tower' && ARC.st) { ARC.st.run = null; arcFlash((t.pnl > 0 ? '💰 Cashed out +' : '💥 Tower fell -') + arcUsd(Math.abs(t.pnl)) + ' demo', t.pnl > 0 ? '#34d399' : '#f87171'); arcBar(); }
+        if (ARC.g === 'tower' && ARC.st) { arcTowerBurst(t.pnl > 0 ? 'cash' : 'crash', ARC.st.run ? ARC.st.run.steps : 6); ARC.st.run = null; arcFlash((t.pnl > 0 ? '💰 Cashed out +' : '💥 Tower fell -') + arcUsd(Math.abs(t.pnl)) + ' demo', t.pnl > 0 ? '#34d399' : '#f87171'); arcBar(); }
         synBeep && synBeep(t.pnl > 0 ? 'win' : 'lose');
       }).then((r) => { if (!r) { if (ARC.st === st && st.run === run) st.run = null; } else run.id = r.id; });
     }
   } else if (a === 'bank') {
     const run = st.run; if (!run) return;
     if (run.demo) { if (run.id) { dvSell(run.id); arcFlash('Cashing out…', '#fde047'); } return; }
-    const val = arcTowerVal(run.steps); st.bank += val; const S = arcM('tower', {best: 0, plays: 0}); S.m.tower.best = Math.max(S.m.tower.best, st.bank); arcSave(S); arcXp(Math.floor(val / 8)); arcFlash('💰 Banked +' + val, '#fde047'); st.run = null; synBeep && synBeep('mission'); arcBar();
+    const val = arcTowerVal(run.steps); st.bank += val; const S = arcM('tower', {best: 0, plays: 0}); S.m.tower.best = Math.max(S.m.tower.best, st.bank); arcSave(S); arcXp(Math.floor(val / 8)); arcFlash('💰 Banked +' + val, '#fde047'); arcTowerBurst('cash', run.steps); st.run = null; synBeep && synBeep('mission'); arcBar();
   }
 };
+function arcTowerBurst(kind, n) {
+  const st = ARC.st; st.fx = st.fx || [];
+  if (kind === 'cash') { for (let i = 0; i < 80; i++) st.fx.push({k: 'c', x: 180, y: 320, vx: (Math.random() - 0.5) * 460, vy: -Math.random() * 460 - 100, life: 2, col: 'hsl(' + Math.floor(Math.random() * 360) + ',90%,60%)', s: 3 + Math.random() * 4}); }
+  else { for (let i = 0; i < Math.min(n, 30); i++) st.fx.push({k: 'b', x: 120 + Math.random() * 120, y: 566 + (st.cam || 0) - (i + 1) * 22, vx: (Math.random() - 0.5) * 280, vy: -Math.random() * 220, rot: 0, vr: (Math.random() - 0.5) * 9, life: 2, col: 'hsl(' + (190 + i * 9) + ',75%,50%)'}); st.shake = 0.6; }
+}
 ARC2.tower = (c, dt) => {
-  const st = ARC.st, t = arcTickIn(st), run = st.run;
+  const st = ARC.st, t = arcTickIn(st); st.fx = st.fx || []; if (!st.clouds) { st.clouds = []; for (let i = 0; i < 6; i++) st.clouds.push([Math.random() * 400, 120 + Math.random() * 300, 8 + Math.random() * 14, 30 + Math.random() * 40]); }
+  let run = st.run;
   if (t && run && !run.broke) {
-    if (Math.abs(t.mv) <= run.band) { run.steps++; synBeep && synBeep('tap'); }
+    if (Math.abs(t.mv) <= run.band) { run.steps++; (run.born = run.born || []).push(st.t); synBeep && synBeep('tap'); for (let k = 0; k < 10; k++) st.fx.push({k: 's', x: 120 + Math.random() * 120, y: 566 + (st.cam || 0) - run.steps * 22, vx: (Math.random() - 0.5) * 160, vy: -60 - Math.random() * 120, life: 0.7, col: '#fde047', s: 2 + Math.random() * 2}); }
     else if (run.demo) run.broke = st.t;
-    else { arcFlash('💥 The tower fell! Lost ' + arcTowerVal(run.steps), '#f87171'); st.run = null; try { navigator.vibrate && navigator.vibrate([30, 40, 70]); } catch (e) {} synBeep && synBeep('lose'); }
+    else { arcFlash('💥 The tower fell! Lost ' + arcTowerVal(run.steps), '#f87171'); arcTowerBurst('crash', run.steps); st.run = null; try { navigator.vibrate && navigator.vibrate([30, 40, 70]); } catch (e) {} synBeep && synBeep('lose'); }
   }
-  if (run && run.broke && st.t - run.broke > 8) st.run = null;
-  arcWorldBanner(c); const r = st.run, n = r ? r.steps : 0, fh = Math.max(6, Math.min(20, 340 / Math.max(n, 1))), wob = r ? Math.sin(st.t * 6) * Math.min(14, n * 0.5) * (r.broke ? 2 : 1) : 0;
-  c.fillStyle = '#334155'; c.fillRect(110, 566, 140, 12);
-  for (let i = 0; i < n; i++) { const y = 566 - (i + 1) * fh, off = wob * (i / Math.max(n, 1)); c.fillStyle = 'hsl(' + (190 + i * 9) + ',75%,' + (45 + (i % 2) * 8) + '%)'; c.fillRect(120 + off, y, 120, fh - 2); }
-  const lv = r && r.demo && r.id ? arcLive(r.id) : null;
-  arcText(c, r ? (r.demo ? (lv ? arcUsd(lv.live) : '…') : String(arcTowerVal(n))) : '–', 180, 120, 56, r ? '#fde047' : '#64748b'); arcText(c, r ? n + ' floors' + (r.broke ? ' · wobbling…' : '') : 'Tap START CLIMB', 180, 160, 18, '#cbd5e1');
+  run = st.run; if (run && run.broke && st.t - run.broke > 8) st.run = null; run = st.run;
+  const n = run ? run.steps : 0, fh = 22, camT = Math.max(0, n * fh - 340); st.cam = (st.cam || 0) + (camT - (st.cam || 0)) * Math.min(1, dt * 4);
+  c.save(); if (st.shake > 0) { st.shake -= dt; c.translate((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12); }
+  const sun = c.createRadialGradient(290, 140, 5, 290, 140, 130); sun.addColorStop(0, 'rgba(253,224,71,.5)'); sun.addColorStop(1, 'rgba(253,224,71,0)'); c.fillStyle = sun; c.fillRect(0, 0, 360, 400);
+  st.clouds.forEach((q) => { q[0] += q[2] * dt; if (q[0] > 420) q[0] = -80; c.fillStyle = 'rgba(255,255,255,.13)'; c.beginPath(); c.ellipse(q[0], q[1], q[3], q[3] * 0.4, 0, 0, 7); c.ellipse(q[0] + q[3] * 0.5, q[1] - q[3] * 0.15, q[3] * 0.6, q[3] * 0.35, 0, 0, 7); c.fill(); });
+  arcWorldBanner(c);
+  const gy = 566 + (st.cam || 0); c.fillStyle = '#14532d'; c.fillRect(0, gy, 360, 120); c.fillStyle = '#16a34a'; c.fillRect(0, gy, 360, 8); c.fillStyle = '#334155'; c.fillRect(100, gy - 8, 160, 12);
+  const wob = run ? Math.min(18, n * 0.7) * (run.broke ? 2.2 : 1) : 0;
+  for (let i = 0; i < n; i++) {
+    const age = run.born && run.born[i] != null ? st.t - run.born[i] : 1, pop = age < 0.35 ? 0.4 + 0.6 * (1 + 2.7 * Math.pow(age / 0.35 - 1, 3) + 1.7 * Math.pow(age / 0.35 - 1, 2)) : 1;
+    const off = Math.sin(st.t * 5 + i * 0.15) * wob * (i / Math.max(n, 1)), y = gy - (i + 1) * fh, w = 124 - (i % 5 === 4 ? 6 : 0), cx = 180 + off, h = (fh - 2) * pop;
+    const g = c.createLinearGradient(0, y, 0, y + fh); const hue = 190 + i * 9; g.addColorStop(0, 'hsl(' + hue + ',80%,62%)'); g.addColorStop(1, 'hsl(' + hue + ',75%,40%)'); c.fillStyle = g; c.fillRect(cx - w / 2, y + (fh - 2) - h, w, h);
+    if (pop === 1) for (let k = 0; k < 4; k++) { c.fillStyle = ((i * 7 + k * 3 + Math.floor(st.t * 0.8)) % 5) ? '#fef9c3' : 'rgba(0,0,0,.35)'; c.fillRect(cx - w / 2 + 10 + k * 28, y + 5, 12, 9); }
+  }
+  if (run && n > 0) {
+    const topY = gy - n * fh, off = Math.sin(st.t * 5 + n * 0.15) * wob, fx = 180 + off; c.strokeStyle = '#e2e8f0'; c.lineWidth = 3; c.beginPath(); c.moveTo(fx, topY); c.lineTo(fx, topY - 34); c.stroke();
+    c.fillStyle = run.broke ? '#f87171' : '#fb7185'; c.beginPath(); c.moveTo(fx, topY - 34); c.lineTo(fx + 24 + Math.sin(st.t * 8) * 5, topY - 28 + Math.sin(st.t * 9) * 3); c.lineTo(fx, topY - 20); c.fill();
+    if (n >= 8) { c.font = '26px sans-serif'; c.textAlign = 'center'; c.fillText('👑', fx - 20, topY - 28); c.textAlign = 'left'; }
+    const rk = Math.min(1, n / 25); c.fillStyle = 'rgba(15,23,42,.7)'; c.fillRect(24, 180, 12, 200); c.fillStyle = 'hsl(' + (120 - rk * 120) + ',85%,55%)'; c.fillRect(24, 380 - 200 * rk, 12, 200 * rk); arcText(c, 'RISK', 30, 170, 12, '#cbd5e1');
+  }
+  st.fx = st.fx.filter((p) => { p.life -= dt; if (p.life <= 0) return false; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.k === 's' ? 200 : 650) * dt; c.globalAlpha = Math.min(1, p.life * 1.5); c.fillStyle = p.col; if (p.k === 'b') { p.rot += p.vr * dt; c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillRect(-30, -10, 60, 20); c.restore(); } else c.fillRect(p.x, p.y, p.s || 4, p.s || 4); c.globalAlpha = 1; return true; });
+  c.restore();
+  const r = st.run, lv = r && r.demo && r.id ? arcLive(r.id) : null, bornAge = r && r.born && r.born.length ? st.t - r.born[r.born.length - 1] : 1, vs = 1 + (bornAge < 0.25 ? 0.25 * (1 - bornAge / 0.25) : 0);
+  c.save(); c.translate(180, 110); c.scale(vs, vs); arcText(c, r ? (r.demo ? (lv ? arcUsd(lv.live) : '…') : String(arcTowerVal(n))) : '–', 0, 0, 56, r ? '#fde047' : '#64748b'); c.restore();
+  arcText(c, r ? n + ' floors' + (r.broke ? ' · wobbling…' : n >= 12 ? ' · sky high!' : n >= 6 ? ' · nice!' : '') : 'Tap START CLIMB', 180, 150, 18, '#cbd5e1');
   if (!r) arcText(c, 'Banked this session: ' + st.bank, 180, 610, 16, '#fde047'); arcFl(c, 250);
 };
 
@@ -2300,6 +2326,47 @@ ARC2.daily = (c, dt) => {
   const pz = st.pz[st.i]; arcText(c, 'What comes next?', 180, 180, 22, '#67e8f9');
   pz.shown.forEach((v, i) => { c.fillStyle = '#0f2742'; c.strokeStyle = '#818cf8'; c.lineWidth = 3; const x = 28 + i * 62; c.beginPath(); c.roundRect ? c.roundRect(x, 260, 54, 54, 10) : c.rect(x, 260, 54, 54); c.fill(); c.stroke(); arcText(c, String(v), x + 27, 296, String(v).length > 3 ? 16 : 22, '#fff'); });
   arcText(c, '?', 180, 400, 60, '#fde047'); arcText(c, 'Score ' + st.score, 180, 470, 18, '#cbd5e1'); arcFl(c, 540, 26);
+};
+
+
+// ---- Archery (digits over / under a random bull's-eye number)
+function arcArchNew() { const st = ARC.st; st.N = 1 + Math.floor(Math.random() * 8); st.pick = null; st.pullAt = null; st.fired = false; st.busy = false; st.hit = null; st.arrowD = null; }
+ARCI.archery = () => { Object.assign(ARC.st, {flash: null, lastFl: null, N: 5, resetAt: null}); arcArchNew(); $('#arcTitle').textContent = '🏹 Archery'; };
+ARCB.archery = () => { const st = ARC.st, N = st ? st.N : 5, hi = (9 - N) * 10, lo = N * 10; return arcWr2() + arcStakeRow() + arcRow(arcBtn('x:over', '🏹 HIGHER<br><span style="font-size:12px">than ' + N + ' · ' + hi + '% chance</span>', '#fde047', '#fb923c') + arcBtn('x:under', '🏹 LOWER<br><span style="font-size:12px">than ' + N + ' · ' + lo + '% chance</span>', '#22d3ee', '#38bdf8')) + arcNote('Free practice · landing on the bull\'s-eye number itself loses · shots ' + (arcM('archery', {n: 0, w: 0}).m.archery.n || 0) + ' · right ' + arcPct(arcM('archery', {n: 0, w: 0}).m.archery)); };
+ARCA.archery = (a) => { const st = ARC.st; if (st.pick || st.busy || SYN.px[SYN.sel] == null) return; st.pick = a; st.pullAt = st.t; synBeep && synBeep('tap'); try { navigator.vibrate && navigator.vibrate(10); } catch (e) {} };
+function arcArchFinish(d, win, txt) {
+  const st = ARC.st; st.arrowD = d; st.hit = {win: win, at: st.t}; arcMark('archery', win); arcFlash(txt, win ? '#34d399' : '#f87171'); st.resetAt = st.t + 2.2; synBeep && synBeep(win ? 'win' : 'lose'); try { navigator.vibrate && navigator.vibrate(win ? 25 : [20, 30, 40]); } catch (e) {}
+}
+ARC2.archery = (c, dt) => {
+  const st = ARC.st, t = arcTickIn(st);
+  if (st.pick && !st.fired && st.t - st.pullAt >= 0.55) {
+    st.fired = true; st.flyAt = st.t; const a = st.pick, N = st.N;
+    if (arcDemoOn()) {
+      st.busy = true; arcFlash('Sending to demo…', '#67e8f9');
+      arcDemo({contract_type: a === 'over' ? 'DIGITOVER' : 'DIGITUNDER', duration: 1, duration_unit: 't', barrier: String(N)}, a, (tt, cc) => {
+        if (ARC.g === 'archery' && ARC.st) { const d = cc && cc.exit_tick_display_value ? +String(cc.exit_tick_display_value).slice(-1) : (ARC.st.digit != null ? ARC.st.digit : N); ARC.st.busy = false; ARC.st.hit = null; arcArchFinish(d, tt.pnl > 0, (tt.pnl > 0 ? '🎯 +' : '✖ -') + arcUsd(Math.abs(tt.pnl)) + ' demo'); }
+        else { arcMark('archery', tt.pnl > 0); } synBeep && synBeep(tt.pnl > 0 ? 'win' : 'lose');
+      }).then((r) => { if (!r && ARC.st) { arcArchNew(); arcBar(); } else if (r) arcFlash('Arrow flying… pays ' + arcUsd(r.payout), '#67e8f9'); });
+    }
+  }
+  if (t) { const d = +synFmt(SYN.sel, t.px).slice(-1); st.digit = d; if (st.fired && !st.busy && st.arrowD == null) { const a = st.pick, N = st.N, win = a === 'over' ? d > N : d < N; arcArchFinish(d, win, d === N ? '🎯 Bull\'s-eye number ' + d + ' — a tie loses' : win ? '🎉 ' + d + ' — nice shot!' : d + ' — just missed'); } }
+  if (st.resetAt && st.t >= st.resetAt) { st.resetAt = null; arcArchNew(); arcBar(); }
+  arcWorldBanner(c);
+  const cx = 180, cy = 260, R = 125;
+  for (let d = 0; d < 10; d++) { c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, R, (d - 0.5) * 0.6283 - 1.5708, (d + 0.5) * 0.6283 - 1.5708); c.closePath(); const win = st.pick && st.fired ? false : false; c.fillStyle = d === st.arrowD ? '#facc15' : d % 2 ? '#7c3aed' : '#0ea5e9'; c.fill(); c.strokeStyle = '#0b1626'; c.lineWidth = 2; c.stroke(); const a = d * 0.6283 - 1.5708; arcText(c, String(d), cx + Math.cos(a) * (R - 22), cy + Math.sin(a) * (R - 22) + 7, 20, '#fff'); }
+  const pulse = 1 + 0.05 * Math.sin(st.t * 5); c.beginPath(); c.arc(cx, cy, 46 * pulse, 0, 7); c.fillStyle = '#dc2626'; c.fill(); c.lineWidth = 4; c.strokeStyle = '#fef08a'; c.stroke(); c.beginPath(); c.arc(cx, cy, 30, 0, 7); c.fillStyle = '#fef2f2'; c.fill(); arcText(c, String(st.N), cx, cy + 13, 36, '#7f1d1d');
+  const pull = st.pick && !st.fired ? Math.min(1, (st.t - st.pullAt) / 0.55) : 0;
+  // flight
+  let ax = 180, ay = 560 - 40;
+  if (st.fired && st.arrowD == null) { const f = Math.min(0.85, (st.t - st.flyAt) / 0.6); ax = 180; ay = 520 - f * 250; }
+  if (st.arrowD != null) { const a = st.arrowD * 0.6283 - 1.5708; ax = cx + Math.cos(a) * (R - 40); ay = cy + Math.sin(a) * (R - 40); }
+  // bow
+  const by = 565 + pull * 16; c.lineWidth = 5; c.strokeStyle = '#a16207'; c.beginPath(); c.arc(180, 580, 52, Math.PI * 1.08, Math.PI * 1.92); c.stroke(); c.lineWidth = 2; c.strokeStyle = '#e2e8f0'; c.beginPath(); c.moveTo(180 - 50 * Math.cos(0.28), 580 - 50 * Math.sin(1.0)); c.lineTo(180, by + 14 + pull * 22); c.lineTo(180 + 50 * Math.cos(0.28), 580 - 50 * Math.sin(1.0)); c.stroke();
+  if (!st.fired || st.arrowD != null) { const sy = st.arrowD != null ? ay : 560 - 10 + pull * 22 + 30; if (st.arrowD != null) { c.save(); c.translate(ax, ay); c.rotate(-0.4); c.fillStyle = '#f8fafc'; c.fillRect(-3, -36, 6, 40); c.fillStyle = '#ef4444'; c.beginPath(); c.moveTo(-8, -36); c.lineTo(8, -36); c.lineTo(0, -52); c.fill(); c.restore(); } else { c.fillStyle = '#f8fafc'; c.fillRect(177, 520 + pull * 22, 6, 46); c.fillStyle = '#ef4444'; c.beginPath(); c.moveTo(172, 520 + pull * 22); c.lineTo(188, 520 + pull * 22); c.lineTo(180, 504 + pull * 22); c.fill(); } }
+  else { c.fillStyle = '#f8fafc'; c.fillRect(ax - 3, ay, 6, 46); c.fillStyle = '#ef4444'; c.beginPath(); c.moveTo(ax - 8, ay); c.lineTo(ax + 8, ay); c.lineTo(ax, ay - 16); c.fill(); }
+  if (st.hit && st.t - st.hit.at < 0.6) { c.strokeStyle = 'rgba(255,255,255,' + (1 - (st.t - st.hit.at) / 0.6) + ')'; c.lineWidth = 4; c.beginPath(); c.arc(ax, ay, 10 + (st.t - st.hit.at) * 80, 0, 7); c.stroke(); }
+  if (st.pick && !st.fired) arcText(c, 'Pulling… ' + (st.pick === 'over' ? 'HIGHER' : 'LOWER'), 180, 440, 20, '#fde047'); else if (!st.pick) arcText(c, 'Pull the bow: higher or lower than ' + st.N + '?', 180, 440, 16, '#cbd5e1');
+  arcFl(c, 410, 22);
 };
 
 function gameStart() { if (!SYN.gameRun) { SYN.gameRun = true; SYN.gl = 0; requestAnimationFrame(gameLoop); } }
