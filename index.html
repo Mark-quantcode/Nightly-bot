@@ -1707,7 +1707,7 @@ function arcMenu() {
   const card = (id, e, n, t, b) => '<button data-arc="play:' + id + '" style="display:block;width:100%;text-align:left;margin:0 0 12px;padding:16px;border-radius:18px;border:1px solid #1e3a5f;background:linear-gradient(135deg,#0f2742,#1b1440);color:#e6edf3"><div style="font-size:34px">' + e + '</div><div style="font-size:18px;font-weight:800;margin:4px 0">' + n + '</div><div class="dim" style="font-size:13px">' + t + '</div><div style="margin-top:6px;font-size:13px;color:#fde68a">' + b + '</div></button>';
   const F = S.free;
   const dOn = SYN.money === 'dv', dTxt = dOn ? (DV.ok ? 'Connected · demo balance $' + (+DV.bal).toFixed(2) : (DV.err || 'Connecting to your Deriv demo account…')) : 'Off: every game is free practice.';
-  $('#arcMenu').innerHTML = '<div style="margin:0 0 12px;padding:12px;border-radius:16px;border:1px solid ' + (dOn ? '#10b981' : '#334155') + ';background:#0b1626"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b>🔗 Demo link</b><button class="mini" data-arc="demo:toggle" style="margin:0">' + (dOn ? 'On' : 'Off') + '</button></div><div class="dim" style="font-size:12px;margin-top:4px">' + dTxt + '</div>' + (dOn ? '<div class="dim" style="font-size:12px;margin-top:4px">Digit Duel, Gate Crash, Free Flight, Fish Pond, Lucky Wheel, Tower Climb, Rocket Rally and Archery place real contracts on your Deriv DEMO account (never a real one). The other games stay free practice.</div>' : '') + '</div>' + card('sky', '🚀', 'Sky Dash', 'Tap to fly through the gaps. How far can you go?', '🏆 Best ' + S.sky.best + ' · played ' + S.sky.plays) +
+  $('#arcMenu').innerHTML = '<div style="margin:0 0 12px;padding:12px;border-radius:16px;border:1px solid ' + (dOn ? '#10b981' : '#334155') + ';background:#0b1626"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><b>🔗 Demo link</b><button class="mini" data-arc="demo:toggle" style="margin:0">' + (dOn ? 'On' : 'Off') + '</button></div><div class="dim" style="font-size:12px;margin-top:4px">' + dTxt + '</div>' + (dOn ? '<div class="dim" style="font-size:12px;margin-top:4px">Digit Duel, Gate Crash, Free Flight, Fish Pond, Lucky Wheel, Tower Climb, Rocket Rally, Archery and Price Pinball place real contracts on your Deriv DEMO account (never a real one). The other games stay free practice.</div>' : '') + '</div>' + card('sky', '🚀', 'Sky Dash', 'Tap to fly through the gaps. How far can you go?', '🏆 Best ' + S.sky.best + ' · played ' + S.sky.plays) +
     card('rr', '⚡', 'Reaction Rush', '30 seconds. Tap the glowing orbs before they fade.', '🏆 Best ' + S.rr.best + ' · played ' + S.rr.plays) +
     card('free', '🧭', 'Free Flight', 'Real flights on the live world, no coins at stake. Boost or swoop and see how often you land.', '✈️ ' + F.n + ' flown · ' + (F.n ? Math.round(100 * F.w / F.n) : 0) + '% landed') +
     card('dig', '🔢', 'Digit Duel', 'Guess the last digit of the next jump: even or odd, over or under. Pure chance, so you will see what 50% really looks like.', '🎲 ' + S.dig.n + ' played · ' + (S.dig.n ? Math.round(100 * S.dig.w / S.dig.n) : 0) + '% right') +
@@ -2078,7 +2078,7 @@ function arcMoreCards(card, S) {
     card('archery', '🏹', 'Archery', 'A random number sits in the bull\'s-eye. Pull the bow and call it: will the arrow land on a higher or a lower number?', '🎯 ' + (M('archery').n || 0) + ' shots · ' + arcPct(M('archery')) + ' hit') +
     card('duel', '⚔️', 'Duel Mode', 'You against a cheeky robot rival, same flight at the same moment. First to win the match gets bragging rights.', '🤖 Won ' + (M('duel').w || 0) + ' of ' + (M('duel').n || 0) + ' matches') +
     card('streak', '🎯', 'Streak Challenge', 'Call the next move again and again. How long can you keep a streak alive? Watch how fast luck runs out.', '🔥 Best streak ' + (M('streak').best || 0)) +
-    card('pin', '🎱', 'Price Pinball', 'Drop the ball and let the real market push it around. Land it in the high-score slots.', '🏆 Best ' + (M('pin').best || 0)) +
+    card('pin', '🎱', 'Price Pinball', 'Drop the ball and let the real market push it around. Free for points, or linked to a real Rise/Fall demo contract that decides where it lands.', '🏆 Best ' + (M('pin').best || 0)) +
     card('mem', '🧠', 'Memory Tiles', 'Watch the digits flash, then repeat them. Each level adds one more.', '🏆 Best level ' + (M('mem').best || 0)) +
     card('daily', '📅', 'Daily Puzzle', 'Five number puzzles, new every day. Keep your streak flame alive.', '🔥 Streak ' + (M('daily').streak || 0) + (M('daily').day === localDay(Date.now()) ? ' · done today' : ''));
 }
@@ -2249,24 +2249,37 @@ ARC2.streak = (c, dt) => {
 };
 
 // ---- Price Pinball
-ARCI.pin = () => { const pegs = []; for (let r = 0; r < 7; r++) for (let i = 0; i < 6; i++) { const x = 30 + i * 60 + (r % 2 ? 30 : 0); if (x < 345) pegs.push([x, 140 + r * 55]); } Object.assign(ARC.st, {pegs: pegs, ball: null, left: 5, score: 0, over: false, flash: null, nudges: 0}); $('#arcTitle').textContent = '🎱 Price Pinball'; };
-ARCB.pin = () => arcNote('Tap to drop the ball. The live market pushes it left and right. Tap again to nudge (3 times).') + arcNote('Free practice · Best ' + (arcM('pin', {best: 0, plays: 0}).m.pin.best || 0));
+ARCI.pin = () => { const pegs = []; for (let r = 0; r < 7; r++) for (let i = 0; i < 6; i++) { const x = 30 + i * 60 + (r % 2 ? 30 : 0); if (x < 345) pegs.push([x, 140 + r * 55]); } Object.assign(ARC.st, {pegs: pegs, ball: null, left: 5, score: 0, over: false, flash: null, nudges: 0, demo: arcDemoOn(), busy: false, pl: 0, res: null}); $('#arcTitle').textContent = '🎱 Price Pinball'; };
+ARCB.pin = () => ARC.st && ARC.st.demo ? arcStakeRow() + arcRow(arcBtn('x:up', '🚀 CLIMB', '#22d3ee', '#10b981', 18) + arcBtn('x:down', '🪂 DIVE', '#f472b6', '#a855f7', 18)) + arcNote('Demo: a real 5-jump Rise/Fall contract. The ball bounces with the live market, but your real result decides where it lands: gold slots for a win, grey for a loss.') : arcNote('Tap to drop the ball. The live market pushes it left and right. Tap again to nudge (3 times).') + arcNote('Free practice · Best ' + (arcM('pin', {best: 0, plays: 0}).m.pin.best || 0));
 const PIN_PTS = [50, 10, 5, 2, 5, 10, 50];
-ARCT.pin = (x, y) => { const st = ARC.st; if (st.over) { if (st.t - st.overAt > 0.5) arcStart('pin'); return; } if (!st.ball && st.left > 0) { st.ball = {x: Math.max(20, Math.min(340, x)), y: 60, vx: 0, vy: 0}; st.left--; st.nudges = 0; synBeep && synBeep('tap'); } else if (st.ball && st.nudges < 3) { st.nudges++; st.ball.vx += (x > st.ball.x ? 1 : -1) * 70; synBeep && synBeep('tap'); } };
+ARCA.pin = (a) => {
+  const st = ARC.st; if (!st.demo || st.ball || st.busy || SYN.px[SYN.sel] == null) return;
+  const b = {x: 180, y: 60, vx: 0, vy: 0, demo: true, fate: null}; st.ball = b; st.busy = true; synBeep && synBeep('tap'); arcFlash('Sending to demo…', '#67e8f9');
+  arcDemo({contract_type: a === 'up' ? 'CALL' : 'PUT', duration: 5, duration_unit: 't'}, a, (t) => {
+    const win = t.pnl > 0; arcMark('pin', win);
+    if (ARC.g === 'pin' && ARC.st && ARC.st.ball === b) { ARC.st.pl += t.pnl; const g = [0, 1, 5, 6], l = [2, 3, 4], idx = (win ? g : l)[Math.floor(Math.random() * (win ? 4 : 3))]; b.fate = {win: win, tx: idx * 360 / 7 + 360 / 14, txt: (win ? '🎉 +' : '✖ -') + arcUsd(Math.abs(t.pnl)) + ' demo'}; arcFlash('Result in!', win ? '#34d399' : '#f87171'); }
+    synBeep && synBeep(win ? 'win' : 'lose');
+  }).then((r) => { if (!r && ARC.st && ARC.st.ball === b) { ARC.st.ball = null; ARC.st.busy = false; } else if (r) arcFlash('Ball dropped · pays ' + arcUsd(r.payout), '#67e8f9'); });
+};
+ARCT.pin = (x, y) => { const st = ARC.st; if (st.demo) { if (st.ball && st.nudges < 3) { st.nudges++; st.ball.vx += (x > st.ball.x ? 1 : -1) * 50; } return; } if (st.over) { if (st.t - st.overAt > 0.5) arcStart('pin'); return; } if (!st.ball && st.left > 0) { st.ball = {x: Math.max(20, Math.min(340, x)), y: 60, vx: 0, vy: 0}; st.left--; st.nudges = 0; synBeep && synBeep('tap'); } else if (st.ball && st.nudges < 3) { st.nudges++; st.ball.vx += (x > st.ball.x ? 1 : -1) * 70; synBeep && synBeep('tap'); } };
 ARC2.pin = (c, dt) => {
   const st = ARC.st, t = arcTickIn(st), b = st.ball;
   if (t && b) { const v = arcVol(st) || Math.abs(t.mv) || 1; b.vx += Math.max(-1, Math.min(1, t.mv / v)) * 90; }
   if (b) {
-    b.vy += 700 * dt; b.x += b.vx * dt; b.y += b.vy * dt; if (b.x < 10) { b.x = 10; b.vx = Math.abs(b.vx) * 0.6; } if (b.x > 350) { b.x = 350; b.vx = -Math.abs(b.vx) * 0.6; }
+    b.vy += 700 * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.demo && !b.fate && b.y > 470) { b.y = 470 + Math.sin(st.t * 6) * 4; b.vy = 0; }
+    if (b.fate) { b.vx += (b.fate.tx - b.x) * 6 * dt; b.vx *= Math.max(0, 1 - 1.5 * dt); } if (b.x < 10) { b.x = 10; b.vx = Math.abs(b.vx) * 0.6; } if (b.x > 350) { b.x = 350; b.vx = -Math.abs(b.vx) * 0.6; }
     st.pegs.forEach((q) => { const dx = b.x - q[0], dy = b.y - q[1], d = Math.hypot(dx, dy); if (d < 15 && d > 0) { const nx = dx / d, ny = dy / d, dot = b.vx * nx + b.vy * ny; if (dot < 0) { b.vx -= 1.6 * dot * nx; b.vy -= 1.6 * dot * ny; b.vx += (Math.random() - 0.5) * 30; } b.x = q[0] + nx * 15; b.y = q[1] + ny * 15; synBeep && Math.random() < 0.3 && synBeep('tap'); } });
     b.vx = Math.max(-300, Math.min(300, b.vx)); b.vy = Math.min(600, b.vy);
-    if (b.y >= 580) { const pts = PIN_PTS[Math.max(0, Math.min(6, Math.floor(b.x / (360 / 7))))]; st.score += pts; arcFlash('+' + pts, pts >= 10 ? '#fde047' : '#cbd5e1'); synBeep && synBeep(pts >= 10 ? 'level' : 'win'); st.ball = null;
+    if (b.demo && b.y >= 580) { b.x = b.fate.tx; arcFlash(b.fate.txt, b.fate.win ? '#34d399' : '#f87171'); synBeep && synBeep(b.fate.win ? 'level' : 'lose'); st.ball = null; st.busy = false; st.nudges = 0; arcBar(); }
+    else if (b.y >= 580) { const pts = PIN_PTS[Math.max(0, Math.min(6, Math.floor(b.x / (360 / 7))))]; st.score += pts; arcFlash('+' + pts, pts >= 10 ? '#fde047' : '#cbd5e1'); synBeep && synBeep(pts >= 10 ? 'level' : 'win'); st.ball = null;
       if (st.left === 0) { st.over = true; st.overAt = st.t; const S = arcM('pin', {best: 0, plays: 0}); S.m.pin.plays++; const nb = st.score > S.m.pin.best; if (nb) S.m.pin.best = st.score; arcSave(S); arcXp(Math.floor(st.score / 20)); st.msg = nb ? '🏆 New best!' : ''; arcBar(); } }
   }
   arcWorldBanner(c); st.pegs.forEach((q) => { c.fillStyle = '#7dd3fc'; c.beginPath(); c.arc(q[0], q[1], 6, 0, 7); c.fill(); });
   for (let i = 0; i < 7; i++) { c.fillStyle = PIN_PTS[i] >= 10 ? 'rgba(250,204,21,.4)' : 'rgba(148,163,184,.25)'; c.fillRect(i * 360 / 7 + 2, 590, 360 / 7 - 4, 40); arcText(c, String(PIN_PTS[i]), i * 360 / 7 + 26, 618, 15, '#fff'); }
   if (b) { c.fillStyle = '#fde047'; c.beginPath(); c.arc(b.x, b.y, 8, 0, 7); c.fill(); }
-  arcText(c, 'Score ' + st.score, 90, 90, 22, '#fde047'); arcText(c, 'Balls ' + st.left, 290, 90, 20, '#67e8f9'); if (!b && !st.over) arcText(c, 'Tap to drop', 180, 120, 18, '#cbd5e1'); arcFl(c, 540, 30);
+  if (st.demo) { arcText(c, 'Demo P/L ' + (st.pl >= 0 ? '+' : '-') + arcUsd(Math.abs(st.pl)), 180, 90, 22, st.pl >= 0 ? '#fde047' : '#fb923c'); if (!b) arcText(c, 'Pick CLIMB or DIVE to drop', 180, 120, 16, '#cbd5e1'); }
+  else { arcText(c, 'Score ' + st.score, 90, 90, 22, '#fde047'); arcText(c, 'Balls ' + st.left, 290, 90, 20, '#67e8f9'); if (!b && !st.over) arcText(c, 'Tap to drop', 180, 120, 18, '#cbd5e1'); } arcFl(c, 540, 30);
   if (st.over) { c.fillStyle = 'rgba(5,10,20,.7)'; c.fillRect(0, 200, 360, 200); arcText(c, 'Final ' + st.score, 180, 270, 38); arcText(c, st.msg || '', 180, 310, 20, '#fde047'); arcText(c, 'Tap to play again', 180, 360, 18, '#67e8f9'); }
 };
 
