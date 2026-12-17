@@ -1361,7 +1361,7 @@ function gmNoise(dur, vol, hp) {
   const t = AC.currentTime, src = AC.createBufferSource(), g = AC.createGain(), f = AC.createBiquadFilter(); src.buffer = SYN.noiseBuf; f.type = 'highpass'; f.frequency.value = hp; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + dur); src.connect(f); f.connect(g); g.connect(AC.destination); src.start(t); src.stop(t + dur + 0.02);
 }
 function gmMusic() {
-  if (!SYN.gm || !SYN.music || !SYN.sound || !AC || document.hidden) return;
+  if (!(SYN.gm || (typeof ARC !== 'undefined' && ARC.g)) || !SYN.music || !SYN.sound || !AC || document.hidden) return;
   const tk = GM_TRACKS[SYN.mTrack || 0], vm = GM_VOL[SYN.mVol == null ? 1 : SYN.mVol];
   SYN.mTick = (SYN.mTick || 0) + 1; if (SYN.mTick % tk.every) return;
   try {
@@ -1691,16 +1691,20 @@ function arcXp(want) {   // small XP from arcade games, capped per day so it can
 (function () {
   const d = document.createElement('div'); d.id = 'arc';
   d.style.cssText = 'display:none;position:fixed;inset:0;z-index:55;background:#070d18;color:#e6edf3;flex-direction:column';
-  d.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px"><button class="mini" data-arc="back" style="margin:0">←</button><b id="arcTitle" style="flex:1;text-align:center">🕹 Arcade</b><button class="mini" data-arc="how" style="margin:0">❓</button><span id="arcBest" class="dim" style="font-size:12px;min-width:44px;text-align:right"></span></div>' +
+  d.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px"><button class="mini" data-arc="back" style="margin:0">←</button><b id="arcTitle" style="flex:1;text-align:center">🕹 Arcade</b><button class="mini" data-arc="snd" id="arcSndBtn" style="margin:0;padding:6px 8px">🔊</button><button class="mini" data-arc="mus" id="arcMusBtn" style="margin:0;padding:6px 8px">🎵</button><button class="mini" data-arc="trk" style="margin:0;padding:6px 8px">🎼</button><button class="mini" data-arc="how" style="margin:0;padding:6px 8px">❓</button><span id="arcBest" class="dim" style="font-size:12px;min-width:0;text-align:right"></span></div>' +
     '<div id="arcMenu" style="flex:1;overflow-y:auto;padding:10px 14px"></div>' +
     '<div id="arcStage" style="display:none;flex:1;min-height:0;flex-direction:column"><div style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center"><canvas id="arcCv" width="720" height="1280" style="max-width:100%;max-height:100%;aspect-ratio:9/16;touch-action:none;background:#0b1626"></canvas></div><div id="arcBar" style="padding:8px 12px 14px"></div></div>';
   document.body.appendChild(d);
   d.addEventListener('click', (e) => { const b = e.target.closest('[data-arc]'); if (!b) return; arcAct(b.getAttribute('data-arc')); });
   d.querySelector('#arcCv').addEventListener('pointerdown', (e) => { e.preventDefault(); arcTap(e); });
 })();
-function arcOpen() { $('#arc').style.display = 'flex'; document.body.style.overflow = 'hidden'; arcMenu(); }
+function arcOpen() {
+  try { SYN.music = localStorage.getItem('arc_music') !== '0'; SYN.mTrack = +localStorage.getItem('gm_track') || 0; SYN.mVol = localStorage.getItem('gm_mvol') == null ? 1 : +localStorage.getItem('gm_mvol'); if (localStorage.getItem('arc_sound') !== '0') synAudio(true); } catch (e) { synAudio(true); }
+  $('#arc').style.display = 'flex'; document.body.style.overflow = 'hidden'; arcMenu(); arcAudioPaint();
+}
+function arcAudioPaint() { const a = $('#arcSndBtn'), m = $('#arcMusBtn'); if (a) a.textContent = SYN.sound ? '🔊' : '🔇'; if (m) m.style.opacity = SYN.music && SYN.sound ? 1 : 0.4; }
 function arcClose() { arcStop(); $('#arc').style.display = 'none'; document.body.style.overflow = ''; }
-function arcStop() { cancelAnimationFrame(ARC.raf); ARC.raf = 0; ARC.g = null; }
+function arcStop() { cancelAnimationFrame(ARC.raf); ARC.raf = 0; ARC.g = null; if (!SYN.gm) clearInterval(SYN.mTimer); }
 function arcMenu() {
   arcStop(); const S = arcLS();
   $('#arcTitle').textContent = '🕹 Arcade'; $('#arcBest').textContent = ''; $('#arcStage').style.display = 'none'; $('#arcMenu').style.display = 'block';
@@ -1722,6 +1726,10 @@ function arcAct(a) {
   if (a.indexOf('play:') === 0) arcStart(a.slice(5));
   else if (a === 'again') arcStart(ARC.g);
   else if (a === 'how') arcHow(true);
+  else if (a === 'snd') { synAudio(!SYN.sound); try { localStorage.setItem('arc_sound', SYN.sound ? '1' : '0'); } catch (e) {} arcAudioPaint(); }
+  else if (a === 'mus') { SYN.music = !SYN.music; if (SYN.music && !SYN.sound) { synAudio(true); try { localStorage.setItem('arc_sound', '1'); } catch (e) {} } try { localStorage.setItem('arc_music', SYN.music ? '1' : '0'); } catch (e) {} arcAudioPaint(); }
+  else if (a === 'trk') { SYN.mTrack = ((SYN.mTrack || 0) + 1) % GM_TRACKS.length; SYN.mStep = 0; SYN.music = true; if (!SYN.sound) synAudio(true); try { localStorage.setItem('gm_track', SYN.mTrack); localStorage.setItem('arc_music', '1'); } catch (e) {} arcAudioPaint(); const b = $('#arcBest'); if (b) { b.textContent = '🎼 ' + GM_TRACKS[SYN.mTrack].name; setTimeout(() => { if (b.textContent.indexOf('🎼') === 0) b.textContent = ''; }, 1800); } }
+  else if (a.indexOf('auto:') === 0) { const q = a.split(':'); ARC.auto[q[1]] = +q[2]; try { localStorage.setItem('arc_auto', JSON.stringify(ARC.auto)); } catch (e) {} arcBar(); }
   else if (a === 'howok') { const h = $('#arcHow'); if (h) h.remove(); }
   else if (a === 'menu') arcMenu();
   else if (a === 'boost' || a === 'swoop') arcFreeGo(a);
@@ -1749,6 +1757,8 @@ function arcStart(g) {
   if (g === 'fish') { Object.assign(ARC.st, {fish: null, pick: null, busy: false, digit: null, flash: null, fx: [], splash: null}); $('#arcTitle').textContent = '🐟 Fish Pond'; }
   if (g === 'zone') { Object.assign(ARC.st, {run: null, bank: 0, flash: null, lastMv: 0}); $('#arcTitle').textContent = '🧗 Cliff Climb'; }
   if (ARCI[g]) ARCI[g]();
+  try { if (localStorage.getItem('gm_track') == null) { SYN.mTrack = {tower: 2, zone: 2, mem: 2, daily: 2, archery: 2, sky: 0, rr: 1, pin: 1, rocket: 1, duel: 1, wheel: 1, streak: 1}[g] || 0; } } catch (e) {}
+  clearInterval(SYN.mTimer); SYN.mTimer = setInterval(gmMusic, 115); arcAudioPaint();
   { let seen = false; try { seen = localStorage.getItem('arc_how_' + g) === '1'; } catch (e) {} if (!seen) arcHow(false); }
   arcBar(); ARC.last = performance.now(); cancelAnimationFrame(ARC.raf); ARC.raf = requestAnimationFrame(arcLoop);
 }
@@ -1762,7 +1772,7 @@ function arcBar() {
     if (g === 'dig') bar.innerHTML = wr + arcStakeRow() + '<div style="display:flex;gap:8px">' + bt('dig:even', 'EVEN', '#22d3ee', '#38bdf8') + bt('dig:odd', 'ODD', '#f472b6', '#c084fc') + '</div><div style="display:flex;gap:8px;margin-top:8px">' + bt('dig:over', 'OVER 4', '#fde047', '#fb923c') + bt('dig:under', 'UNDER 5', '#86efac', '#34d399') + '</div><div class="dim" id="arcStat" style="font-size:12px;margin-top:8px;text-align:center"></div>';
     if (g === 'gate') bar.innerHTML = wr + arcStakeRow() + '<div style="display:flex;gap:8px">' + bt('gate:touch', '🏴 REACHES IT', '#22d3ee', '#10b981') + bt('gate:no', '🛑 FALLS SHORT', '#f472b6', '#a855f7') + '</div><div class="dim" id="arcStat" style="font-size:12px;margin-top:8px;text-align:center"></div>';
     if (g === 'fish') bar.innerHTML = wr + arcStakeRow() + '<div style="display:flex;gap:8px">' + bt('fish:catch', '🎣 CATCH IT', '#fde047', '#fb923c') + bt('fish:avoid', '🌊 AVOID IT', '#22d3ee', '#38bdf8') + '</div><div class="dim" id="arcStat" style="font-size:12px;margin-top:8px;text-align:center"></div>';
-    if (g === 'zone') bar.innerHTML = wr + '<div style="display:flex;gap:8px">' + bt('zone:go', '🧗 SET OFF', '#22d3ee', '#10b981') + bt('zone:bank', '⛺ REACH CAMP', '#fde047', '#fb923c') + '</div><div class="dim" id="arcStat" style="font-size:12px;margin-top:8px;text-align:center"></div>';
+    if (g === 'zone') bar.innerHTML = wr + arcAutoRow('zone', [5, 10, 15, 20], ' steps', 'Auto camp') + '<div style="display:flex;gap:8px">' + bt('zone:go', '🧗 SET OFF', '#22d3ee', '#10b981') + bt('zone:bank', '⛺ REACH CAMP', '#fde047', '#fb923c') + '</div><div class="dim" id="arcStat" style="font-size:12px;margin-top:8px;text-align:center"></div>';
     arcStat2();
   }
   else if (g === 'free') {
@@ -1978,7 +1988,7 @@ function arcZone(c, dt) {
   const st = ARC.st, t = arcTickIn(st); st.zfx = st.zfx || [];
   if (t) {
     st.lastMv = st.run ? Math.abs(t.mv) / st.run.band : 0;
-    if (st.run) { if (Math.abs(t.mv) <= st.run.band) { st.run.steps++; st.run.stepAt = st.t; arcZoneFx('dust'); synBeep && synBeep('tap'); } else { const lost = arcZoneVal(st.run.steps); arcFlash('😱 Slipped! Lost ' + lost, '#f87171'); arcZoneFx('fall', st.run.steps); st.run = null; try { navigator.vibrate && navigator.vibrate([30, 40, 70]); } catch (e) {} synBeep && synBeep('lose'); arcStat2(); } }
+    if (st.run) { if (Math.abs(t.mv) <= st.run.band) { st.run.steps++; st.run.stepAt = st.t; arcZoneFx('dust'); synBeep && synBeep('tap'); if (ARC.auto.zone && st.run.steps >= ARC.auto.zone) { arcFlash('🤖 Auto camp!', '#fde047'); arcZoneBank(); } } else { const lost = arcZoneVal(st.run.steps); arcFlash('😱 Slipped! Lost ' + lost, '#f87171'); arcZoneFx('fall', st.run.steps); st.run = null; try { navigator.vibrate && navigator.vibrate([30, 40, 70]); } catch (e) {} synBeep && synBeep('lose'); arcStat2(); } }
   }
   const run = st.run, steps = run ? run.steps : 0, val = arcZoneVal(steps); st.camY = (st.camY || 0) + (steps * 38 - (st.camY || 0)) * Math.min(1, dt * 5);
   c.save(); if (st.shake > 0) { st.shake -= dt; c.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10); }
@@ -2007,6 +2017,8 @@ function arcZone(c, dt) {
 
 /* ---------- Deriv DEMO link for the arcade ---------- */
 ARC.cb = ARC.cb || {}; ARC.stake = 1;
+ARC.auto = (() => { const d = {tower: 0, zone: 0, rocket: 0}; try { return Object.assign(d, JSON.parse(localStorage.getItem('arc_auto') || '{}')); } catch (e) { return d; } })();
+function arcAutoRow(key, vals, unit, label) { const cur = ARC.auto[key] || 0; return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><span class="dim" style="font-size:12px">🤖 ' + (label || 'Auto cash out') + '</span>' + [0].concat(vals).map((v) => '<button class="mini" data-arc="auto:' + key + ':' + v + '" style="margin:0;' + (cur === v ? 'border-color:#fde047' : '') + '">' + (v ? v + unit : 'Off') + '</button>').join('') + '</div>'; }
 function arcDemoOn() { return SYN.money === 'dv' && DV.ok; }
 function arcUsd(v) { return '$' + (+v || 0).toFixed(2); }
 function arcStakeRow() {
@@ -2111,7 +2123,7 @@ function arcMoreCards(card, S) {
 // ---- Tower Climb
 function arcTowerVal(n) { return Math.round(10 * (Math.pow(1.12, n) - 1)); }
 ARCI.tower = () => { Object.assign(ARC.st, {run: null, bank: 0, flash: null}); $('#arcTitle').textContent = '🗼 Tower Climb'; };
-ARCB.tower = () => { const M = arcM('tower', {best: 0, plays: 0}).m.tower; return arcWr2() + arcStakeRow() + arcRow(arcBtn('x:go', '▶ START CLIMB', '#22d3ee', '#10b981') + arcBtn('x:bank', '💰 CASH OUT', '#fde047', '#fb923c')) + arcNote('Best ' + M.best + ' · ' + (arcDemoOn() ? 'Demo: a real Accumulator contract on your demo account.' : 'Free practice. Each extra floor is riskier.')); };
+ARCB.tower = () => { const M = arcM('tower', {best: 0, plays: 0}).m.tower; return arcWr2() + arcStakeRow() + arcAutoRow('tower', [5, 10, 15, 20], ' floors') + arcRow(arcBtn('x:go', '▶ START CLIMB', '#22d3ee', '#10b981') + arcBtn('x:bank', '💰 CASH OUT', '#fde047', '#fb923c')) + arcNote('Best ' + M.best + ' · ' + (arcDemoOn() ? 'Demo: a real Accumulator contract on your demo account.' : 'Free practice. Each extra floor is riskier.')); };
 ARCA.tower = (a) => {
   const st = ARC.st;
   if (a === 'go') {
@@ -2119,7 +2131,7 @@ ARCA.tower = (a) => {
     const run = {steps: 0, band: v * 1.6, demo: false, id: null, broke: 0}; st.run = run; const S = arcM('tower', {best: 0, plays: 0}); S.m.tower.plays++; arcSave(S); synBeep && synBeep('tap');
     if (arcDemoOn()) {
       run.demo = true; arcFlash('Sending to demo…', '#67e8f9');
-      arcDemo({contract_type: 'ACCU', growth_rate: 0.03}, 'tower', (t) => {
+      arcDemo(Object.assign({contract_type: 'ACCU', growth_rate: 0.03}, ARC.auto.tower ? {limit_order: {take_profit: +((ARC.stake || 1) * (Math.pow(1.03, ARC.auto.tower) - 1)).toFixed(2)}} : {}), 'tower', (t) => {
         const s2 = arcM('tower', {best: 0, plays: 0}); if (t.pnl > 0) s2.m.tower.best = Math.max(s2.m.tower.best, Math.round(t.pnl)); arcSave(s2); arcXp(t.pnl > 0 ? 1 : 0);
         if (ARC.g === 'tower' && ARC.st) { arcTowerBurst(t.pnl > 0 ? 'cash' : 'crash', ARC.st.run ? ARC.st.run.steps : 6); ARC.st.run = null; arcFlash((t.pnl > 0 ? '💰 Cashed out +' : '💥 Tower fell -') + arcUsd(Math.abs(t.pnl)) + ' demo', t.pnl > 0 ? '#34d399' : '#f87171'); arcBar(); }
         synBeep && synBeep(t.pnl > 0 ? 'win' : 'lose');
@@ -2140,7 +2152,7 @@ ARC2.tower = (c, dt) => {
   const st = ARC.st, t = arcTickIn(st); st.fx = st.fx || []; if (!st.clouds) { st.clouds = []; for (let i = 0; i < 6; i++) st.clouds.push([Math.random() * 400, 120 + Math.random() * 300, 8 + Math.random() * 14, 30 + Math.random() * 40]); }
   let run = st.run;
   if (t && run && !run.broke) {
-    if (Math.abs(t.mv) <= run.band) { run.steps++; (run.born = run.born || []).push(st.t); synBeep && synBeep('tap'); for (let k = 0; k < 10; k++) st.fx.push({k: 's', x: 120 + Math.random() * 120, y: 566 + (st.cam || 0) - run.steps * 22, vx: (Math.random() - 0.5) * 160, vy: -60 - Math.random() * 120, life: 0.7, col: '#fde047', s: 2 + Math.random() * 2}); }
+    if (Math.abs(t.mv) <= run.band) { run.steps++; (run.born = run.born || []).push(st.t); if (ARC.auto.tower && run.steps >= ARC.auto.tower && !run.autoDone) { run.autoDone = true; arcFlash('🤖 Auto cash out!', '#fde047'); setTimeout(() => { if (ARC.g === 'tower' && ARC.st.run === run) ARCA.tower('bank'); }, 350); } synBeep && synBeep('tap'); for (let k = 0; k < 10; k++) st.fx.push({k: 's', x: 120 + Math.random() * 120, y: 566 + (st.cam || 0) - run.steps * 22, vx: (Math.random() - 0.5) * 160, vy: -60 - Math.random() * 120, life: 0.7, col: '#fde047', s: 2 + Math.random() * 2}); }
     else if (run.demo) run.broke = st.t;
     else { arcFlash('💥 The tower fell! Lost ' + arcTowerVal(run.steps), '#f87171'); arcTowerBurst('crash', run.steps); st.run = null; try { navigator.vibrate && navigator.vibrate([30, 40, 70]); } catch (e) {} synBeep && synBeep('lose'); }
   }
@@ -2204,7 +2216,7 @@ ARC2.wheel = (c, dt) => {
 
 // ---- Rocket Rally
 ARCI.rocket = () => { Object.assign(ARC.st, {pos: null, flash: null, trail: []}); $('#arcTitle').textContent = '🚀 Rocket Rally'; };
-ARCB.rocket = () => { const M = arcM('rocket', {best: 0, plays: 0, n: 0, w: 0}).m.rocket; return arcWr2() + arcStakeRow() + arcRow(arcBtn('x:up', '🚀 LAUNCH UP', '#22d3ee', '#10b981') + arcBtn('x:down', '🪂 LAUNCH DOWN', '#f472b6', '#a855f7')) + arcRow(arcBtn('x:eject', '🛟 EJECT', '#fde047', '#fb923c'), 1) + arcNote('Best ' + (M.best || 0) + ' · ' + (arcDemoOn() ? 'Demo: a real Multiplier contract with a stop-loss.' : 'Free practice. Falling too far crashes the rocket.')); };
+ARCB.rocket = () => { const M = arcM('rocket', {best: 0, plays: 0, n: 0, w: 0}).m.rocket; return arcWr2() + arcStakeRow() + arcAutoRow('rocket', [10, 20, 30, 50], ' boost', 'Auto eject at') + arcRow(arcBtn('x:up', '🚀 LAUNCH UP', '#22d3ee', '#10b981') + arcBtn('x:down', '🪂 LAUNCH DOWN', '#f472b6', '#a855f7')) + arcRow(arcBtn('x:eject', '🛟 EJECT', '#fde047', '#fb923c'), 1) + arcNote('Best ' + (M.best || 0) + ' · ' + (arcDemoOn() ? 'Demo: a real Multiplier contract with a stop-loss.' : 'Free practice. Falling too far crashes the rocket.')); };
 ARCA.rocket = (a) => {
   const st = ARC.st;
   if (a === 'eject') {
@@ -2216,7 +2228,7 @@ ARCA.rocket = (a) => {
   const dir = a === 'up' ? 1 : -1, p = {dir: dir, entry: SYN.px[SYN.sel], vol: v, pts: 0, demo: false, id: null}; st.pos = p; synBeep && synBeep('tap');
   if (arcDemoOn()) {
     p.demo = true; arcFlash('Sending to demo…', '#67e8f9'); const stk = ARC.stake || 1, ml = parseInt((($('#synMult') || {}).value), 10) || 2;
-    arcDemo({contract_type: dir > 0 ? 'MULTUP' : 'MULTDOWN', multiplier: ml, limit_order: {stop_loss: +(stk * 0.5).toFixed(2)}}, a, (t) => {
+    arcDemo({contract_type: dir > 0 ? 'MULTUP' : 'MULTDOWN', multiplier: ml, limit_order: Object.assign({stop_loss: +(stk * 0.5).toFixed(2)}, ARC.auto.rocket ? {take_profit: +Math.max(0.01, stk * ARC.auto.rocket / 20).toFixed(2)} : {})}, a, (t) => {
       const S = arcM('rocket', {best: 0, plays: 0, n: 0, w: 0}), R = S.m.rocket; R.plays++; R.n = (R.n || 0) + 1; if (t.pnl > 0) { R.w = (R.w || 0) + 1; R.best = Math.max(R.best || 0, Math.round(t.pnl * 10)); } arcSave(S); arcXp(t.pnl > 0 ? 1 : 0);
       if (ARC.g === 'rocket' && ARC.st) { ARC.st.pos = null; arcFlash((t.pnl > 0 ? '🛟 Landed +' : '💥 Crashed -') + arcUsd(Math.abs(t.pnl)) + ' demo', t.pnl > 0 ? '#34d399' : '#f87171'); arcBar(); } synBeep && synBeep(t.pnl > 0 ? 'win' : 'lose');
     }).then((r) => { if (!r) { if (ARC.st === st && st.pos === p) st.pos = null; } else p.id = r.id; });
@@ -2228,6 +2240,7 @@ ARC2.rocket = (c, dt) => {
     if (p.demo) { const lv = p.id ? arcLive(p.id) : null; p.pts = lv ? lv.live / (ARC.stake || 1) * 2 : 0; }
     else { p.pts = p.dir * (px - p.entry) / p.vol; if (p.pts < -4) { const S = arcM('rocket', {best: 0, plays: 0, n: 0, w: 0}); S.m.rocket.plays++; arcSave(S); arcFlash('💥 Crashed!', '#f87171'); st.pos = null; try { navigator.vibrate && navigator.vibrate([30, 40, 70]); } catch (e) {} synBeep && synBeep('lose'); arcBar(); } }
   }
+  if (st.pos && ARC.auto.rocket && Math.round(st.pos.pts * 10) >= ARC.auto.rocket && !st.pos.autoDone) { const pp = st.pos; pp.autoDone = true; arcFlash('🤖 Auto eject!', '#fde047'); setTimeout(() => { if (ARC.g === 'rocket' && ARC.st.pos === pp) ARCA.rocket('eject'); }, 250); }
   arcWorldBanner(c); const pts = p ? p.pts : 0, y = 440 - Math.max(-4, Math.min(6, pts)) * 38 + Math.sin(st.t * 12) * 2; st.trail.push(y); if (st.trail.length > 30) st.trail.shift();
   st.trail.forEach((v, i) => { c.fillStyle = 'rgba(251,191,36,' + i / 40 + ')'; c.beginPath(); c.arc(180 - (st.trail.length - i) * 5, v + 26, 3 + i / 8, 0, 7); c.fill(); });
   if (p) { c.fillStyle = 'rgba(255,140,0,.7)'; c.beginPath(); c.moveTo(168, y + 30); c.lineTo(192, y + 30); c.lineTo(180, y + 40 + Math.max(0, pts) * 12 + Math.random() * 8); c.fill(); }
@@ -2411,16 +2424,16 @@ ARC2.archery = (c, dt) => {
 
 
 const ARC_HOW = {
-  tower: ['🗼', 'Tower Climb', ['Press START CLIMB.', 'Every calm price jump adds a floor to your tower. A big jump knocks it down.', 'Press CASH OUT any time to keep what you built.'], 'The taller it gets, the shakier it is. Cash out early to be safe.', 1],
+  tower: ['🗼', 'Tower Climb', ['Press START CLIMB.', 'Every calm price jump adds a floor to your tower. A big jump knocks it down.', 'Press CASH OUT any time to keep what you built. Or set 🤖 Auto cash out and it cashes out for you at that many floors.'], 'The taller it gets, the shakier it is. Cash out early to be safe.', 1],
   sky: ['🚀', 'Sky Dash', ['Tap the screen to fly up. Let go and you fall.', 'Squeeze through the gaps between the green pipes.'], 'Don\'t touch the pipes or the ground. No price or money involved.', 0],
   rr: ['⚡', 'Reaction Rush', ['Glowing orbs pop up on the screen.', 'Tap each one before it fades. You have 30 seconds.'], 'Hit several in a row for a combo. No price or money involved.', 0],
   free: ['🧭', 'Free Flight', ['Pick a flight length (2, 3 or 5 jumps).', 'Press BOOST if you think the price will go UP, or SWOOP if you think it will go DOWN.', 'Wait for the jumps. If you were right, you land.'], 'If the price ends exactly where it started, that counts as a miss. The little trend strip at the top shows what just happened, not what comes next.', 1],
   dig: ['🔢', 'Digit Duel', ['The big number in the circle is the last digit of the latest price.', 'Guess the NEXT one: EVEN or ODD, OVER 4 (5-9) or UNDER 5 (0-4).', 'The next price decides: right = you win.'], 'Even/odd is 50-50. Pure luck.', 1],
   gate: ['🏴', 'Gate Crash', ['A yellow gate appears above or below the price dots.', 'Choose: will the price REACH the gate within 10 jumps, or FALL SHORT?', 'Near gates are reached easily, far gates rarely.'], 'The game tells you if it is a near, middle or far gate.', 1],
   fish: ['🐟', 'Fish Pond', ['Ten fish, one for each digit 0-9. Tap one to pick it.', 'CATCH IT: the next price ends in that digit (rare, about 1 in 10).', 'AVOID IT: it does NOT end in that digit (likely, about 9 in 10, but it pays very little).'], 'Bigger fish just showed up more often lately. It does not predict anything.', 1],
-  zone: ['🧗', 'Cliff Climb', ['Press SET OFF and your climber starts up the cliff.', 'Every calm price jump is one step higher (5 m). A big jump makes them slip and fall.', 'Press REACH CAMP to get down safely and keep your score.'], 'The higher you go, the more you score, and the riskier it gets. Free practice only.', 0],
+  zone: ['🧗', 'Cliff Climb', ['Press SET OFF and your climber starts up the cliff.', 'Every calm price jump is one step higher (5 m). A big jump makes them slip and fall.', 'Press REACH CAMP to get down safely and keep your score. Or set 🤖 Auto camp to stop at a number of steps.'], 'The higher you go, the more you score, and the riskier it gets. Free practice only.', 0],
   wheel: ['🎡', 'Lucky Wheel', ['The wheel has ten slots, numbered 0-9.', 'Pick EVEN, ODD, LOW (0-4) or HIGH (5-9). Or tap a slot and press LUCKY for a long shot.', 'The wheel stops on the last digit of the next price.'], 'Even, odd, low and high are about 50-50. Lucky is about 1 in 10.', 1],
-  rocket: ['🚀', 'Rocket Rally', ['Press LAUNCH UP if you think the price will rise, or LAUNCH DOWN if you think it will fall.', 'The rocket climbs as you are right and drops as you are wrong.', 'Press EJECT to keep your score. If it falls too far, it crashes.'], 'With the Demo link on it is a real Multiplier contract with a stop-loss.', 1],
+  rocket: ['🚀', 'Rocket Rally', ['Press LAUNCH UP if you think the price will rise, or LAUNCH DOWN if you think it will fall.', 'The rocket climbs as you are right and drops as you are wrong.', 'Press EJECT to keep your score, or set 🤖 Auto eject at a boost level. If it falls too far, it crashes.'], 'With the Demo link on it is a real Multiplier contract with a stop-loss.', 1],
   duel: ['⚔️', 'Duel Mode', ['Press BOOST (price up) or SWOOP (price down).', 'The robot picks too. You both fly the same 3 jumps.', 'Whoever is right wins the round. Best of 5 rounds.'], 'Free practice only.', 0],
   streak: ['🎯', 'Streak Challenge', ['Press HIGHER or LOWER for the next price.', 'Each correct call adds one to your streak. One wrong call ends it.'], 'The screen shows how unlikely your streak is by pure luck. Free practice only.', 0],
   pin: ['🎱', 'Price Pinball', ['Free mode: tap to drop the ball. The live price pushes it left and right. Land it in a high slot.', 'Demo mode: choose a length, then CLIMB or DIVE. The ball reaches the bottom when your jumps are up. Gold slot = you won, grey = you lost.'], 'Demo mode places a real Rise/Fall contract.', 1],
