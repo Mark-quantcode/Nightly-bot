@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://inugsmnlodvfsbkpxuyb.supabase.co; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; manifest-src 'self'; worker-src 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="icon-192.png">
+<title>Brinvoq Hub</title>
+<meta name="description" content="Free money tools for students and young hustlers: budget tracker, chama tracker, side-hustle ideas and short lessons with Brin.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Brinvoq">
+<meta property="og:title" content="Brinvoq Hub: free money tools for students">
+<meta property="og:description" content="Budget tracker, chama tracker, side-hustle ideas and short money lessons. Free. Chamas need a free sign-in.">
+<meta property="og:image" content="https://brinvoq.brinvoq.workers.dev/og.png">
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#16202a;--mut:#6b7785;--pri:#0f766e;--acc:#d97706;--bad:#c2410c;--ok:#15803d;--line:#e3e8ee}
+@media(prefers-color-scheme:dark){:root{--bg:#10151a;--card:#1a2129;--ink:#eef2f6;--mut:#93a1b0;--pri:#2dd4bf;--acc:#fbbf24;--bad:#fb923c;--ok:#4ade80;--line:#2a343f}}
+*{box-sizing:border-box}
+body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:84px}
+.hero{background:linear-gradient(135deg,#0f766e,#134e4a);color:#fff;padding:16px 16px 14px}
+.hero .in{max-width:640px;margin:auto;display:flex;align-items:center;gap:12px}
+.hero img{width:50px;height:50px;border-radius:50%;object-fit:cover;object-position:50% 30%;border:2px solid #fff;flex:none}
+.hero h1{margin:0;font-size:21px}.hero p{margin:2px 0 0;font-size:13px;opacity:.9}
+.xp{margin-left:auto;text-align:right;font-size:12px;line-height:1.3;flex:none}.xp b{font-size:15px}
+main{max-width:640px;margin:auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:18px;margin:4px 0 10px}h3{font-size:16px;margin:0 0 6px}
+input,select{width:100%;padding:12px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);margin-bottom:10px}
+button{font:inherit;cursor:pointer}
+.btn{display:block;width:100%;padding:13px;border:0;border-radius:12px;background:var(--pri);color:#fff;font-weight:700;font-size:16px;margin:6px 0}
+@media(prefers-color-scheme:dark){.btn{color:#06201d}}
+.btn.o{background:transparent;color:var(--pri);border:2px solid var(--pri)}
+.btn.s{display:inline-block;width:auto;padding:8px 14px;font-size:14px;margin:0}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.mut{color:var(--mut)}small{color:var(--mut)}
+.bub{display:flex;gap:10px;align-items:flex-start;background:color-mix(in srgb,var(--pri) 10%,var(--card));border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:12px}
+.bub img{width:42px;height:42px;border-radius:50%;object-fit:cover;object-position:50% 30%;flex:none}
+.bub div{font-size:14px;line-height:1.4}
+.big{font-size:28px;font-weight:800}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center}
+.stats div{background:var(--bg);border-radius:12px;padding:10px 4px}.stats small{display:block}.stats b{font-size:16px}
+.good{color:var(--ok)}.bad{color:var(--bad)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:7px 12px;font-size:14px}
+.chip.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+@media(prefers-color-scheme:dark){.chip.on{color:#06201d}}
+.li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.li:first-child{border-top:0}.li .m{flex:1;min-width:0}.li .m small{display:block}
+.x{background:none;border:0;color:var(--mut);font-size:18px;padding:4px 8px}
+.bar{height:10px;border-radius:9px;background:var(--bg);overflow:hidden}.bar i{display:block;height:100%;background:var(--pri);border-radius:9px;transition:width .5s}
+.cat{margin:8px 0}.cat .t{display:flex;justify-content:space-between;font-size:14px;margin-bottom:3px}
+.tag{display:inline-block;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--bg);color:var(--mut);margin:2px 4px 2px 0}
+.paid{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);background:var(--card);color:#fff;font-size:16px;flex:none}
+.paid.on{background:var(--ok);border-color:var(--ok)}
+.lesson{width:100%;text-align:left;display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px;color:var(--ink)}
+.lesson .ic{font-size:26px}.lesson b{display:block}.lesson small{display:block}
+.lesson.done{border-color:var(--ok)}
+.opt{display:block;width:100%;text-align:left;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:12px;margin:8px 0}
+.opt.right{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,var(--card))}.opt.wrong{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,var(--card))}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:20}
+nav button{flex:1;border:0;background:none;color:var(--mut);padding:9px 2px 8px;font-size:12px}nav button span{display:block;font-size:22px}
+nav button.on{color:var(--pri);font-weight:700}
+.back{background:none;border:0;color:var(--pri);font-weight:700;padding:6px 0;font-size:15px}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#16202a;color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;z-index:30;animation:pop .3s}
+@keyframes pop{from{opacity:0;transform:translate(-50%,10px)}}
+.foot{text-align:center;font-size:13px;color:var(--mut);padding:8px}.foot a{color:var(--pri);margin:0 6px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="hero"><div class="in"><a href="index.html" style="color:#fff;text-decoration:none;font-size:26px;line-height:1;flex:none;padding:6px 4px" aria-label="Back to Brinvoq">‹</a><img src="brin.webp" alt="Brin"><div><h1>Brinvoq Hub</h1><p>Free money tools for students &amp; young hustlers</p></div><div class="xp" id="xp"></div></div></div>
+<main id="app"></main>
+<nav id="nav"></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js" integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ" crossorigin="anonymous"></script>
+<script src="brinvoice.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KES = n => 'KSh ' + Math.round(n || 0).toLocaleString('en-KE');
+const ld = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (x) { return d; } };
+const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (x) { /* storage blocked */ } };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const num = v => { const n = parseFloat(String(v).replace(/,/g, '')); return isFinite(n) && n > 0 ? n : 0; };
+let tab = ld('bh_tab', 'bud'); let toastT;
+const toast = m => { document.querySelectorAll('.toast').forEach(t => t.remove()); const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 2200); };
+const wa = text => window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+
+// ---------- XP, streak ----------
+let P = ld('bh_p', { xp: 0, last: '', streak: 0, done: [] });
+const today = () => new Date().toISOString().slice(0, 10);
+function touchStreak() {
+  const t = today(); if (P.last === t) return;
+  const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  P.streak = P.last === y ? P.streak + 1 : 1; P.last = t; sv('bh_p', P);
+}
+function addXp(n) { touchStreak(); P.xp += n; sv('bh_p', P); drawXp(); }
+const level = () => Math.floor(P.xp / 100) + 1;
+function drawXp() { $('xp').innerHTML = `<b>Lv ${level()}</b><br>${P.xp} XP${P.streak > 1 ? ' · 🔥' + P.streak : ''}`; }
+
+// ---------- Brin tips ----------
+const TIPS = {
+  bud: ['Write down every spend for one week. You will be shocked where it goes.', 'Pay yourself first: save a little the day money comes in, not what is left.', 'Small daily spends add up. KSh 100 a day is KSh 3,000 a month.'],
+  chama: ['A chama works on trust. Keep it written so nobody argues later.', 'Agree the rules first: amount, day, and what happens when someone is late.'],
+  hus: ['Start small and test. Sell to 5 people before you buy 50 items.', 'Your first customers are your friends. Ask them what they would pay for.'],
+  learn: ['Two minutes a day beats two hours once a month. Keep your streak!', 'Every lesson earns XP. Level up and earn badges.']
+};
+const tip = k => { const a = TIPS[k]; return `<div class="bub"><img src="brin.webp" alt=""><div><b>Brin says</b><br>${a[Math.floor(Date.now() / 36e5) % a.length]}</div></div>`; };
+
+// ---------- Budget ----------
+const CATS = [['🍲', 'Food'], ['🚌', 'Transport'], ['📱', 'Airtime & data'], ['🏠', 'Rent'], ['🎉', 'Fun'], ['📚', 'School'], ['🧴', 'Personal'], ['📦', 'Other']];
+const INCATS = [['👪', 'Pocket money'], ['🎓', 'HELB / bursary'], ['💼', 'Side hustle'], ['🎁', 'Gift'], ['➕', 'Other']];
+let B = ld('bh_budget', []); let bType = 'out', bCat = 'Food';
+const ym = d => String(d).slice(0, 7);
+function budView() {
+  const mo = ym(today()), rows = B.filter(r => ym(r.d) === mo);
+  const inc = rows.filter(r => r.t === 'in').reduce((a, r) => a + r.amt, 0), out = rows.filter(r => r.t === 'out').reduce((a, r) => a + r.amt, 0), left = inc - out;
+  const now = new Date(), dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(), daysLeft = dim - now.getDate() + 1;
+  const safe = left > 0 ? left / daysLeft : 0;
+  const by = {}; rows.filter(r => r.t === 'out').forEach(r => by[r.cat] = (by[r.cat] || 0) + r.amt);
+  const top = Object.entries(by).sort((a, b) => b[1] - a[1]);
+  const cats = (bType === 'out' ? CATS : INCATS);
+  if (!cats.some(c => c[1] === bCat)) bCat = cats[0][1];
+  return tip('bud') + `<div class="card"><small>Left this month</small><div class="big ${left < 0 ? 'bad' : 'good'}">${KES(left)}</div>
+    <div class="stats" style="margin-top:10px"><div><small>Came in</small><b class="good">${KES(inc)}</b></div><div><small>Spent</small><b class="bad">${KES(out)}</b></div><div><small>Safe per day</small><b>${KES(safe)}</b></div></div>
+    ${inc > 0 ? `<p class="mut" style="font-size:14px;margin:10px 0 0">${left < 0 ? '⚠️ You have spent more than came in. Cut back on fun and extras first.' : `With ${daysLeft} day${daysLeft > 1 ? 's' : ''} left, try to spend about <b>${KES(safe)}</b> a day. A simple rule: 50% needs, 30% wants, 20% savings (${KES(inc * .2)} this month).`}</p>` : ''}</div>
+  <div class="card"><h2>Add money in or out</h2>
+    <div class="chips"><button class="chip ${bType === 'out' ? 'on' : ''}" onclick="bT('out')">💸 I spent</button><button class="chip ${bType === 'in' ? 'on' : ''}" onclick="bT('in')">💰 Money came in</button></div>
+    <input id="ba" type="number" inputmode="decimal" placeholder="Amount (KSh)">
+    <div class="chips">${cats.map(c => `<button class="chip ${bCat === c[1] ? 'on' : ''}" onclick="bC('${c[1]}')">${c[0]} ${c[1]}</button>`).join('')}</div>
+    <input id="bn" maxlength="40" placeholder="Note (optional)">
+    <button class="btn" onclick="bAdd()">Save</button></div>
+  ${top.length ? `<div class="card"><h2>Where it went</h2>${top.map(([c, v]) => `<div class="cat"><div class="t"><span>${e((CATS.find(x => x[1] === c) || ['', ''])[0])} ${e(c)}</span><b>${KES(v)}</b></div><div class="bar"><i style="width:${Math.round(v / out * 100)}%"></i></div></div>`).join('')}</div>` : ''}
+  <div class="card"><h2>This month</h2>${rows.length ? rows.slice().reverse().slice(0, 30).map(r => `<div class="li"><span style="font-size:22px">${(r.t === 'in' ? INCATS : CATS).concat([['📦', '']]).find(c => c[1] === r.cat)[0]}</span><div class="m"><b>${e(r.cat)}</b><small>${e(r.note || '')} ${r.d.slice(5)}</small></div><b class="${r.t === 'in' ? 'good' : 'bad'}">${r.t === 'in' ? '+' : '−'}${KES(r.amt)}</b><button class="x" onclick="bDel('${r.id}')" aria-label="Delete">✕</button></div>`).join('') : '<p class="mut">Nothing yet. Add your first entry above.</p>'}</div>
+  ${rows.length ? '<button class="btn o" onclick="bShare()">📤 Share my month on WhatsApp</button>' : ''}`;
+}
+const bT = t => { bType = t; render(); };
+const bC = c => { bCat = c; const a = $('ba') && $('ba').value, n = $('bn') && $('bn').value; render(); if (a) $('ba').value = a; if (n) $('bn').value = n; };
+function bAdd() {
+  const amt = num($('ba').value); if (!amt) { toast('Enter an amount'); return; }
+  B.push({ id: uid(), t: bType, amt, cat: bCat, note: $('bn').value.trim().slice(0, 40), d: today() }); sv('bh_budget', B);
+  addXp(5); render(); toast('Saved ✓ +5 XP');
+}
+function bDel(id) { B = B.filter(r => r.id !== id); sv('bh_budget', B); render(); }
+function bShare() {
+  const mo = ym(today()), rows = B.filter(r => ym(r.d) === mo), inc = rows.filter(r => r.t === 'in').reduce((a, r) => a + r.amt, 0), out = rows.filter(r => r.t === 'out').reduce((a, r) => a + r.amt, 0);
+  wa(`My month on Brinvoq Hub 💸\nCame in: ${KES(inc)}\nSpent: ${KES(out)}\nLeft: ${KES(inc - out)}\n\nTrack yours free: ${location.href.split('#')[0]}`);
+}
+
+// ---------- Chama ----------
+// Chamas are saved to the member's Brinvoq account. Only members can see a chama and only a treasurer can change it.
+const SB_URL = 'https://inugsmnlodvfsbkpxuyb.supabase.co', SB_KEY = 'sb_publishable_cj84eL5811FNFUBZ-xtAXw_5A7-w4KX';
+let sb = null; try { sb = supabase.createClient(SB_URL, SB_KEY); } catch (x) { sb = null; }
+let U; let MC = null, MD = null, mOpen = null, mManage = false, mMsg = '', busy = false;
+if (sb) {
+  sb.auth.getSession().then(r => { U = (r.data.session && r.data.session.user) || null; if (tab === 'chama') render(); }).catch(() => { U = null; if (tab === 'chama') render(); });
+  sb.auth.onAuthStateChange((ev, s) => { const u = (s && s.user) || null; if ((u && u.id) !== (U && U.id)) { U = u; MC = null; MD = null; mOpen = null; if (tab === 'chama') render(); } });
+} else U = null;
+const myName = () => { try { return localStorage.getItem('bh_myname') || ''; } catch (x) { return ''; } };
+const saveName = n => { try { localStorage.setItem('bh_myname', n); } catch (x) { /* storage blocked */ } };
+const friendly = er => { const m = (er && er.message) || 'Something went wrong'; return /relation|does not exist|schema cache|could not find/i.test(m) ? 'Chamas are not switched on yet (the chama_v12.sql database file has not been run).' : m; };
+let C = ld('bh_chama', []); let cOpen = null;   // old chamas kept on this phone only
+
+function chamaView() {
+  if (mOpen) return mDetail();
+  if (cOpen) { const g = C.find(x => x.id === cOpen); if (g) return chamaDetail(g); cOpen = null; }
+  let h = tip('chama');
+  if (U === undefined) return h + '<div class="card"><p class="mut">Checking your sign-in…</p></div>' + localList();
+  if (!U) return h + `<div class="card"><h2>👯 Chamas for your members</h2>
+    <p class="mut" style="margin-top:0;font-size:14px">Sign in with your Brinvoq account to start a chama or join one. <b>Only the members of a chama can see it</b>, and only the treasurer can tick who has paid. Nobody else can see your chama, even if they know its name.</p>
+    <a class="btn" href="index.html" style="text-align:center;text-decoration:none">Sign in or create a free account</a>
+    <small>After you sign in, open the Hub again and tap Chama.</small></div>` + localList();
+  if (MC === null && !busy) loadMine();
+  h += mMsg ? `<div class="card"><p class="bad" style="margin:0">${e(mMsg)}</p></div>` : '';
+  h += MC === null ? '<div class="card"><p class="mut">Loading your chamas…</p></div>' : MC.map(c => `<button class="lesson" onclick="openM('${c.id}')"><span class="ic">👯</span><div><b>${e(c.name)}</b><small>${c.n} members · ${KES(c.amount)} ${c.freq} · round ${c.round + 1}</small></div></button>`).join('');
+  h += `<div class="card"><h2>Join with a code</h2><p class="mut" style="margin-top:0;font-size:14px">Ask your treasurer for the chama code.</p>
+    <input id="jc" maxlength="16" autocapitalize="characters" placeholder="Chama code"><input id="jy" maxlength="24" placeholder="Your name in the chama" value="${e(myName())}">
+    <button class="btn o" onclick="mJoin()">Join chama</button></div>
+  <div class="card"><h2>Start a chama</h2>
+    <p class="mut" style="margin-top:0;font-size:14px">You become the treasurer. Everyone pays each round and one member takes the pot. Brinvoq records who paid and whose turn it is. It does not hold money.</p>
+    <input id="cn" maxlength="40" placeholder="Chama name (e.g. Hostel Girls)">
+    <div class="row"><input id="ca" type="number" inputmode="decimal" placeholder="Amount each"><select id="cf"><option>weekly</option><option>monthly</option></select></div>
+    <input id="cy" maxlength="24" placeholder="Your name in the chama" value="${e(myName())}">
+    <input id="cm" placeholder="Other members' names, separated by commas (optional)">
+    <small>Members who are on the app can join later with your code. Others can just be added by name.</small>
+    <button class="btn" onclick="mCreate()">Create chama</button></div>`;
+  return h + localList();
+}
+function localList() {
+  if (!C.length) return '';
+  return `<h3 style="margin:16px 0 6px">On this phone only</h3><small>These older chamas are not shared. Nobody else can see them.</small><div style="height:8px"></div>` + C.map(g => `<button class="lesson" onclick="cGo('${g.id}')"><span class="ic">📱</span><div><b>${e(g.name)}</b><small>${g.m.length} members · ${KES(g.amt)} ${g.freq} · round ${g.round + 1}</small></div></button>`).join('');
+}
+async function loadMine() {
+  if (!sb || !U || busy) return; busy = true;
+  const a = await sb.from('chamas').select('id,name,amount,freq,round').order('created_at');
+  const b = await sb.from('chama_members').select('chama_id');
+  busy = false;
+  if (a.error) { MC = []; mMsg = friendly(a.error); } else { mMsg = ''; const cnt = {}; (b.data || []).forEach(x => { cnt[x.chama_id] = (cnt[x.chama_id] || 0) + 1; }); MC = a.data.map(c => Object.assign({}, c, {n: cnt[c.id] || 0})); }
+  if (tab === 'chama' && !mOpen) render();
+}
+async function openM(id, silent) {
+  if (!sb || !U) return;
+  if (!silent) { mOpen = id; MD = null; mManage = false; render(); }
+  const [c, m, h] = await Promise.all([
+    sb.from('chamas').select('id,name,amount,freq,round').eq('id', id).maybeSingle(),
+    sb.from('chama_members').select('id,user_id,name,role,pos,joined_at').eq('chama_id', id).order('pos').order('joined_at'),
+    sb.from('chama_history').select('round,receiver,pot,paid_count,member_count,closed_at').eq('chama_id', id).order('round', {ascending: false})]);
+  if (mOpen !== id) return;
+  const me = (m.data || []).find(x => x.user_id === U.id);
+  if (c.error || !c.data || !me) { mOpen = null; MD = null; MC = null; if (!silent || c.error) toast(c.error ? friendly(c.error) : 'You are not in this chama'); render(); return; }
+  const p = await sb.from('chama_payments').select('member_id').eq('chama_id', id).eq('round', c.data.round);
+  let code = null; if (me.role === 'treasurer') { const r = await sb.rpc('chama_code', {p_chama: id}); code = r.data || null; }
+  if (mOpen !== id) return;
+  MD = {c: c.data, m: m.data, paid: new Set((p.data || []).map(x => x.member_id)), h: h.data || [], me, code};
+  render();
+}
+function mBack() { mOpen = null; MD = null; MC = null; render(); window.scrollTo(0, 0); }
+async function mJoin() {
+  const code = $('jc').value.trim(), my = $('jy').value.trim().slice(0, 24);
+  if (!code || !my) { toast('Enter the code and your name'); return; }
+  if (busy) return; saveName(my); busy = true;
+  const r = await sb.rpc('chama_join', {p_code: code, p_name: my}); busy = false;
+  if (r.error) { toast(friendly(r.error)); return; }
+  if (!r.data || !r.data.ok) { toast((r.data && r.data.error) || 'Could not join'); return; }
+  MC = null; toast('You joined the chama 🎉'); openM(r.data.id);
+}
+async function mCreate() {
+  const name = $('cn').value.trim().slice(0, 40), amt = Math.round(num($('ca').value)), my = $('cy').value.trim().slice(0, 24);
+  const guests = $('cm').value.split(',').map(s => s.trim().slice(0, 24)).filter(Boolean).slice(0, 40);
+  if (!name || !amt || !my) { toast('Add a chama name, the amount and your name'); return; }
+  if (busy) return; saveName(my); busy = true;
+  const r = await sb.rpc('chama_create', {p_name: name, p_amount: amt, p_freq: $('cf').value, p_my_name: my, p_guests: guests}); busy = false;
+  if (r.error) { toast(friendly(r.error)); return; }
+  addXp(10); MC = null; toast('Chama created +10 XP'); openM(r.data);
+}
+async function act(fn, args, ok) {
+  if (busy) return null; busy = true;
+  const r = await sb.rpc(fn, args); busy = false;
+  if (r.error) { toast(friendly(r.error)); return null; }
+  if (ok) toast(ok);
+  await openM(mOpen, true); return r;
+}
+function mTick(mid) {
+  const d = MD, on = !d.paid.has(mid); if (on) d.paid.add(mid); else d.paid.delete(mid); render();
+  sb.rpc('chama_mark', {p_chama: d.c.id, p_member: mid, p_paid: on}).then(r => { if (r.error) toast(friendly(r.error)); else if (on && d.paid.size === d.m.length) { addXp(5); toast('Everyone has paid 🎉'); } openM(d.c.id, true); });
+}
+function mDetail() {
+  const d = MD; if (!d) return '<button class="back" onclick="mBack()">‹ All chamas</button><div class="card"><p class="mut">Loading…</p></div>';
+  const n = d.m.length, c = d.c, pot = c.amount * n, recv = n ? d.m[c.round % n] : null, got = d.m.filter(x => d.paid.has(x.id)).length, tr = d.me.role === 'treasurer';
+  const turn = i => ((i - c.round % n) + n) % n + 1;
+  const rows = d.m.map((p, i) => {
+    const on = d.paid.has(p.id), tags = (p.role === 'treasurer' ? '<span class="tag">Treasurer</span>' : '') + (p.id === d.me.id ? '<span class="tag">You</span>' : '') + (!p.user_id ? '<span class="tag">Not on the app</span>' : '');
+    const tick = tr ? `<button class="paid ${on ? 'on' : ''}" onclick="mTick('${p.id}')" aria-label="Mark ${e(p.name)} paid">${on ? '✓' : ''}</button>` : `<span class="paid ${on ? 'on' : ''}" style="display:inline-flex;align-items:center;justify-content:center" role="img" aria-label="${e(p.name)} ${on ? 'has paid' : 'has not paid'}">${on ? '✓' : ''}</span>`;
+    const mg = tr && mManage ? `<div style="display:flex;gap:4px;flex:none"><button class="x" onclick="act('chama_move',{p_member:'${p.id}',p_up:true})" aria-label="Move up">▲</button><button class="x" onclick="act('chama_move',{p_member:'${p.id}',p_up:false})" aria-label="Move down">▼</button>${p.role === 'treasurer' ? (p.user_id !== U.id ? `<button class="x" onclick="mRole('${p.id}','member')">Not treasurer</button>` : '') : `${p.user_id ? `<button class="x" style="font-size:13px" onclick="mRole('${p.id}','treasurer')">Make treasurer</button>` : ''}<button class="x" onclick="mRemove('${p.id}')" aria-label="Remove">🗑️</button>`}</div>` : '';
+    return `<div class="li">${tick}<div class="m"><b>${e(p.name)}</b>${tags}<small>${i === c.round % n ? '🎁 Receives this round' : 'Turn ' + turn(i) + ' of ' + n}</small></div>${mg}</div>`;
+  }).join('');
+  const link = location.origin + location.pathname;
+  return `<button class="back" onclick="mBack()">‹ All chamas</button><div class="card"><h2 style="margin-bottom:2px">${e(c.name)}</h2><small>Round ${c.round + 1} · ${KES(c.amount)} ${c.freq} each · 🔒 members only</small>
+    <div class="stats" style="margin-top:10px"><div><small>Pot</small><b>${KES(pot)}</b></div><div><small>Receives</small><b>${recv ? e(recv.name) : '-'}</b></div><div><small>Paid</small><b>${got}/${n}</b></div></div>
+    <div class="bar" style="margin-top:10px"><i style="width:${n ? Math.round(got / n * 100) : 0}%"></i></div></div>
+  <div class="card"><h3>${tr ? 'Tap when someone has paid' : 'Who has paid'}</h3>${rows}
+    ${tr ? `<button class="btn o s" style="margin-top:8px" onclick="mManage=!mManage;render()">${mManage ? 'Done' : '⚙️ Manage members and order'}</button>` : '<small>🔒 Only the treasurer can tick payments. You can see them here.</small>'}</div>
+  ${tr ? `<div class="card"><h3>Add a member</h3><div class="row"><input id="ag" maxlength="24" placeholder="Name (not on the app)"><button class="btn s" style="flex:none;width:auto" onclick="mAddGuest()">Add</button></div>
+    <h3 style="margin-top:12px">Invite code</h3><div class="big" style="letter-spacing:3px;word-break:break-all">${e(d.code || '...')}</div><small>Members sign in to Brinvoq, tap Chama, then Join with a code.</small>
+    <div class="row" style="margin-top:8px"><button class="btn o s" onclick="mInviteWa()">📤 Send invite</button><button class="btn o s" onclick="mNewCode()">🔄 New code</button></div></div>
+  <button class="btn" onclick="mNext()">${got === n ? '✅ Close round, ' + e(recv ? recv.name : '') + ' has been paid' : 'Close round anyway'}</button>` : ''}
+  ${got < n ? `<button class="btn o" onclick="mRemind()">📣 Remind those who have not paid</button>` : ''}
+  <button class="btn o" onclick="mShare()">📤 Share the schedule</button>
+  <button class="btn o" onclick="openM('${c.id}',true);toast('Refreshed')">↻ Refresh</button>
+  ${d.h.length ? `<div class="card"><h3>Past rounds</h3>${d.h.map(h => `<div class="li"><div class="m"><b>${e(h.receiver)}</b><small>Round ${h.round} · ${new Date(h.closed_at).toLocaleDateString('en-GB')} · ${h.paid_count}/${h.member_count} paid</small></div><b>${KES(h.pot)}</b></div>`).join('')}</div>` : ''}
+  ${tr ? `<button class="btn o" style="color:var(--bad);border-color:var(--bad)" onclick="mDelete()">Delete this chama</button>` : `<button class="btn o" style="color:var(--bad);border-color:var(--bad)" onclick="mLeave()">Leave this chama</button>`}`;
+}
+function mRole(id, role) { act('chama_set_role', {p_member: id, p_role: role}, role === 'treasurer' ? 'Now a treasurer' : 'Removed as treasurer'); }
+function mRemove(id) { const p = MD.m.find(x => x.id === id); if (p && confirm('Remove ' + p.name + ' from this chama?')) act('chama_remove_member', {p_member: id}, 'Removed'); }
+async function mAddGuest() { const v = $('ag').value.trim().slice(0, 24); if (!v) return; const r = await act('chama_add_guest', {p_chama: MD.c.id, p_name: v}, v + ' added'); if (r && $('ag')) $('ag').value = ''; }
+function mNewCode() { if (confirm('Make a new code? The old code will stop working.')) act('chama_rotate_code', {p_chama: MD.c.id}, 'New code ready'); }
+function mInviteWa() { const d = MD; wa(`Join our chama "${d.c.name}" on Brinvoq Hub 👯\n1. Open ${location.origin + location.pathname} and sign in\n2. Tap Chama, then Join with a code\n3. Enter this code: ${d.code}`); }
+function mNext() { const d = MD, got = d.m.filter(x => d.paid.has(x.id)).length; if (got < d.m.length && !confirm('Not everyone has paid. Close the round anyway?')) return; act('chama_next_round', {p_chama: d.c.id}, 'Next round started'); if (got === d.m.length) addXp(5); }
+function mRemind() { const d = MD, c = d.c, late = d.m.filter(x => !d.paid.has(x.id)).map(x => x.name); wa(`${c.name} reminder 👯\nRound ${c.round + 1}: please send ${KES(c.amount)} to ${d.m[c.round % d.m.length].name}.\nStill to pay: ${late.join(', ')}.`); }
+function mShare() { const d = MD, c = d.c, n = d.m.length; wa(`${c.name}: ${KES(c.amount)} ${c.freq}\n` + d.m.map((p, i) => `${i + 1}. ${p.name}${i === c.round % n ? ' 🎁 (this round)' : ''}`).join('\n')); }
+async function mDelete() { if (!confirm('Delete this chama and its history for everyone?')) return; const r = await act('chama_delete', {p_chama: MD.c.id}); if (r) { mOpen = null; MD = null; MC = null; toast('Chama deleted'); render(); } }
+async function mLeave() { if (!confirm('Leave this chama?')) return; if (busy) return; busy = true; const r = await sb.rpc('chama_leave', {p_chama: MD.c.id}); busy = false; if (r.error) { toast(friendly(r.error)); return; } mOpen = null; MD = null; MC = null; toast('You left the chama'); render(); }
+setInterval(() => { if (tab === 'chama' && mOpen && !document.hidden && !busy) openM(mOpen, true); }, 30000);
+
+// ----- old chamas that live only on this phone -----
+function chamaDetail(g) {
+  const n = g.m.length, pot = g.amt * n, recv = g.m[g.round % n], got = g.paid.length;
+  return `<button class="back" onclick="cGo(null)">‹ All chamas</button><div class="card"><h2 style="margin-bottom:2px">${e(g.name)}</h2><small>📱 Only on this phone · Round ${g.round + 1} · ${KES(g.amt)} ${g.freq} each</small>
+    <div class="stats" style="margin-top:10px"><div><small>Pot</small><b>${KES(pot)}</b></div><div><small>Receives</small><b>${e(recv)}</b></div><div><small>Paid</small><b>${got}/${n}</b></div></div>
+    <div class="bar" style="margin-top:10px"><i style="width:${Math.round(got / n * 100)}%"></i></div></div>
+  <div class="card"><h3>Tap when someone has paid</h3>${g.m.map((p, i) => `<div class="li"><button class="paid ${g.paid.includes(i) ? 'on' : ''}" onclick="cPay('${g.id}',${i})" aria-label="Mark ${e(p)} paid">${g.paid.includes(i) ? '✓' : ''}</button><div class="m"><b>${e(p)}</b><small>${i === g.round % n ? '🎁 Receives this round' : 'Turn ' + (((i - g.round % n) + n) % n + 1) + ' of ' + n}</small></div></div>`).join('')}</div>
+  <button class="btn" onclick="cNext('${g.id}')">${got === n ? '✅ Close round, ' + e(recv) + ' has been paid' : 'Close round anyway'}</button>
+  ${got < n ? `<button class="btn o" onclick="cRemind('${g.id}')">📣 Remind those who have not paid</button>` : ''}
+  <button class="btn o" onclick="cShare('${g.id}')">📤 Share the schedule</button>
+  ${g.hist.length ? `<div class="card"><h3>Past rounds</h3>${g.hist.slice().reverse().map(h => `<div class="li"><div class="m"><b>${e(h.who)}</b><small>Round ${h.r} · ${h.d}</small></div><b>${KES(h.pot)}</b></div>`).join('')}</div>` : ''}
+  <button class="btn o" style="color:var(--bad);border-color:var(--bad)" onclick="cDel('${g.id}')">Delete this chama</button>`;
+}
+const cGo = id => { cOpen = id; render(); };
+function cPay(id, i) { const g = C.find(x => x.id === id); g.paid = g.paid.includes(i) ? g.paid.filter(x => x !== i) : g.paid.concat(i); sv('bh_chama', C); if (g.paid.length === g.m.length) { addXp(5); toast('Everyone has paid 🎉'); } render(); }
+function cNext(id) { const g = C.find(x => x.id === id), n = g.m.length; g.hist.push({ r: g.round + 1, who: g.m[g.round % n], pot: g.amt * n, d: today() }); g.round++; g.paid = []; sv('bh_chama', C); addXp(5); render(); toast('Next round started'); }
+function cRemind(id) { const g = C.find(x => x.id === id), late = g.m.filter((p, i) => !g.paid.includes(i)); wa(`${g.name} reminder 👯\nRound ${g.round + 1}: please send ${KES(g.amt)} to ${g.m[g.round % g.m.length]}.\nStill to pay: ${late.join(', ')}.`); }
+function cShare(id) { const g = C.find(x => x.id === id), n = g.m.length; wa(`${g.name}: ${KES(g.amt)} ${g.freq}\n` + g.m.map((p, i) => `${i + 1}. ${p}${i === g.round % n ? ' 🎁 (this round)' : ''}`).join('\n')); }
+function cDel(id) { if (!confirm('Delete this chama and its history?')) return; C = C.filter(x => x.id !== id); sv('bh_chama', C); cOpen = null; render(); }
+
+// ---------- Side hustles ----------
+const IDEAS = [
+  ['🖨️', 'Printing & photocopy', 'KSh 15,000+', 'Buy a small printer and paper. Students always need notes, assignments and CVs printed.', 'Put your price list on the hostel door and WhatsApp status.'],
+  ['🍩', 'Snacks (mandazi, samosa, popcorn)', 'KSh 500+', 'Cook in small batches and sell between lectures or at the hostel.', 'Sell out first, then make more. Never cook more than you can sell.'],
+  ['🧺', 'Laundry service', 'KSh 300+', 'Wash and fold for busy students and workers. Charge per bucket or per kilo.', 'Offer pickup and delivery in your hostel block.'],
+  ['👕', 'Thrift (mtumba) fashion', 'KSh 2,000+', 'Pick good pieces from the market, clean and iron them, sell online and on campus.', 'Good photos in daylight sell better than a lower price.'],
+  ['💻', 'Freelance writing & design', 'KSh 0', 'Offer CVs, posters, logos, typing or editing. Your phone and a free app are enough to start.', 'Build 3 sample pieces first so people can see your work.'],
+  ['📚', 'Tutoring', 'KSh 0', 'Teach what you are strong in to juniors or school kids, one-to-one or in small groups.', 'Ask for payment per session, and send a short progress note to parents.'],
+  ['🔌', 'Phone accessories', 'KSh 3,000+', 'Cables, earphones, covers and chargers. Small items, fast sales, easy to carry.', 'Test everything before you sell it. Bad stock kills trust fast.'],
+  ['📸', 'Event photography', 'KSh 0', 'Cover birthdays, graduations and campus events with your phone. Sell edited photos.', 'Share a free preview with a watermark, then send the full set after payment.']
+];
+let hv = ld('bh_hcalc', { cost: '', price: '', units: '', other: '' });
+function husView() {
+  const cost = num(hv.cost), price = num(hv.price), units = num(hv.units), other = num(hv.other), unit = price - cost, profit = unit * units - other, margin = price ? unit / price * 100 : 0, be = unit > 0 ? Math.ceil(other / unit) : 0;
+  return tip('hus') + `<div class="card"><h2>🧮 Profit calculator</h2><small>Check a business idea before you spend a shilling.</small>
+    <div class="row" style="margin-top:10px"><input id="hc" type="number" inputmode="decimal" placeholder="Cost per item" value="${e(hv.cost)}" oninput="hCalc()"><input id="hp" type="number" inputmode="decimal" placeholder="Selling price" value="${e(hv.price)}" oninput="hCalc()"></div>
+    <div class="row"><input id="hu" type="number" inputmode="decimal" placeholder="Items sold per week" value="${e(hv.units)}" oninput="hCalc()"><input id="ho" type="number" inputmode="decimal" placeholder="Other weekly costs" value="${e(hv.other)}" oninput="hCalc()"></div>
+    <div id="hres">${hRes(unit, profit, margin, be, price, units)}</div></div>
+  <h2>🚀 Ideas you can start now</h2>${IDEAS.map(i => `<div class="card"><h3>${i[0]} ${e(i[1])}</h3><span class="tag">Start from ${e(i[2])}</span><p style="margin:8px 0;font-size:15px">${e(i[3])}</p><p class="mut" style="margin:0;font-size:14px">💡 ${e(i[4])}</p></div>`).join('')}
+  <small>Startup costs are rough starting points. Prices differ by town, so check yours before you buy.</small>
+  <a class="btn" href="index.html" style="text-align:center;text-decoration:none;margin-top:12px">📒 Track your hustle in Brinvoq (free)</a>`;
+}
+function hRes(unit, profit, margin, be, price, units) {
+  if (!price || !units) return '<p class="mut" style="margin-bottom:0">Fill in the boxes to see your profit.</p>';
+  return `<div class="stats"><div><small>Profit / item</small><b class="${unit < 0 ? 'bad' : 'good'}">${KES(unit)}</b></div><div><small>Margin</small><b>${Math.round(margin)}%</b></div><div><small>Profit / week</small><b class="${profit < 0 ? 'bad' : 'good'}">${KES(profit)}</b></div></div>
+  <p class="mut" style="font-size:14px;margin:10px 0 0">${unit <= 0 ? '⚠️ You lose money on every item. Raise the price or find a cheaper supplier.' : profit < 0 ? '⚠️ At this volume you lose money. You need to sell ' + be + ' items a week just to break even.' : `That is about ${KES(profit * 4)} a month. Break-even is ${be} item${be === 1 ? '' : 's'} a week.`}</p>`;
+}
+function hCalc() {
+  hv = { cost: $('hc').value, price: $('hp').value, units: $('hu').value, other: $('ho').value }; sv('bh_hcalc', hv);
+  const cost = num(hv.cost), price = num(hv.price), units = num(hv.units), other = num(hv.other), unit = price - cost;
+  $('hres').innerHTML = hRes(unit, unit * units - other, price ? unit / price * 100 : 0, unit > 0 ? Math.ceil(other / unit) : 0, price, units);
+}
+
+// ---------- Learn ----------
+const LESSONS = [
+  ['💰', 'Pay yourself first', ['When money comes in, move a small part to savings straight away, before you spend.', 'Even 10% counts. KSh 100 from every KSh 1,000 becomes KSh 1,200 a year by itself.', 'Save in a place that is a bit hard to reach, so you do not dip into it for small wants.'], 'Money has just come in. What is the smartest first move?', ['Spend what you like and save what is left', 'Set aside your savings first, then spend the rest', 'Wait until the end of the month to decide'], 1],
+  ['🏷️', 'Price it right', ['Price = what it cost you + your time + a profit. Many young sellers forget the last two.', 'Do not copy the cheapest seller. Being cheapest with no profit is a slow way to close.', 'If an item costs you KSh 60, selling at KSh 70 is a KSh 10 profit. Is that enough for the work?'], 'You buy an item for KSh 80 and sell it for KSh 100. What is your profit?', ['KSh 100', 'KSh 20', 'KSh 80'], 1],
+  ['📊', 'Sales are not profit', ['Sales are all the money you collect. Profit is what is left after the costs.', 'A shop can sell a lot and still lose money if costs are high.', 'Always ask: after paying for stock, transport and rent, what do I keep?'], 'You sold KSh 5,000 but spent KSh 4,200 on stock and costs. Your profit is:', ['KSh 5,000', 'KSh 800', 'KSh 4,200'], 1],
+  ['🧠', 'Needs vs wants', ['Needs keep you going: food, rent, transport, school. Wants are nice to have.', 'Before you buy, ask: will I still want this in a week?', 'Give yourself a small, fixed "fun money" amount so you can enjoy it without guilt.'], 'Which of these is a want, not a need?', ['Rent', 'The newest sneakers while you owe rent', 'Bus fare to class'], 1],
+  ['🛡️', 'Spot the scams', ['A real company will never ask for your M-Pesa PIN or a code sent to you.', '"You won a prize, pay a fee to claim it" is always a scam.', 'If someone is rushing you, slow down and call the company on its official number.'], 'Someone calls asking for your M-Pesa PIN "to reverse a wrong transaction". You should:', ['Give it quickly to fix the problem', 'Hang up. Never share your PIN', 'Send them a small amount first'], 1],
+  ['🆘', 'Build a small safety fund', ['Start with a mini fund: one week of your basic costs.', 'It is for real emergencies like a lost phone, medical costs or a sudden fee, not for shopping.', 'Add to it a little each week and watch it grow.'], 'What is an emergency fund for?', ['Surprise bills and real emergencies', 'Weekend outings', 'Buying stock you want'], 0],
+  ['💳', 'Be careful with quick loans', ['Digital and overdraft loans feel easy, but fees and interest add up fast.', 'Borrow only for something that earns or saves you money, and only what you can repay soon.', 'Before you borrow, ask the total you will pay back, not just what you receive.'], 'Before taking a quick loan, the most important question is:', ['How fast will the money arrive?', 'How much will I pay back in total?', 'Will my friends see it?'], 1],
+  ['🤝', 'Treat customers well', ['A happy customer tells 3 friends. An unhappy one tells 10.', 'Reply fast, be honest about stock and prices, and keep your word on delivery.', 'Thank people. A simple "asante" brings them back.'], 'A customer wants something you are out of. The best reply is:', ['Ignore the message', 'Tell the truth and say when it will be back', 'Say it is available and hope for the best'], 1]
+];
+let L = null; // {i, step, picked}
+function learnView() {
+  if (L) return lessonView();
+  const done = P.done.length;
+  return tip('learn') + `<div class="card"><div style="display:flex;justify-content:space-between"><b>Your progress</b><span>${done}/${LESSONS.length} lessons</span></div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(done / LESSONS.length * 100)}%"></i></div>${done === LESSONS.length ? '<p style="margin:10px 0 0">🏆 You finished them all. You are a Money Pro!</p>' : ''}</div>
+  ${LESSONS.map((l, i) => `<button class="lesson ${P.done.includes(i) ? 'done' : ''}" onclick="lOpen(${i})"><span class="ic">${l[0]}</span><div><b>${e(l[1])}</b><small>${P.done.includes(i) ? '✅ Done' : '2 min · +20 XP'}</small></div></button>`).join('')}`;
+}
+const lOpen = i => { L = { i, step: 0, picked: -1 }; render(); window.scrollTo(0, 0); };
+function lessonView() {
+  const l = LESSONS[L.i];
+  if (L.step < l[2].length) return `<button class="back" onclick="L=null;render()">‹ Lessons</button><div class="card"><div style="font-size:40px">${l[0]}</div><h2>${e(l[1])}</h2><small>Tip ${L.step + 1} of ${l[2].length}</small><p style="font-size:18px;line-height:1.5">${e(l[2][L.step])}</p><button class="btn" onclick="L.step++;render()">${L.step === l[2].length - 1 ? 'Take the quick quiz →' : 'Next →'}</button></div>`;
+  const ans = L.picked >= 0;
+  return `<button class="back" onclick="L=null;render()">‹ Lessons</button><div class="card"><small>Quick quiz</small><h2>${e(l[3])}</h2>${l[4].map((o, k) => `<button class="opt ${ans ? (k === l[5] ? 'right' : k === L.picked ? 'wrong' : '') : ''}" ${ans ? 'disabled' : ''} onclick="lPick(${k})">${e(o)}</button>`).join('')}
+  ${ans ? (L.picked === l[5] ? '<p class="good"><b>Correct! 🎉</b></p>' : '<p class="bad"><b>Not quite. The green one is right.</b></p>') + '<button class="btn" onclick="L=null;render()">Done</button>' : ''}</div>`;
+}
+function lPick(k) {
+  const l = LESSONS[L.i]; L.picked = k;
+  if (k === l[5] && !P.done.includes(L.i)) { P.done.push(L.i); sv('bh_p', P); addXp(20); toast('+20 XP 🎉'); }
+  render();
+}
+
+// ---------- Shell ----------
+const TABS = [['bud', '💸', 'Budget'], ['chama', '👯', 'Chama'], ['hus', '🚀', 'Hustles'], ['learn', '🎓', 'Learn']];
+function go(t) { tab = t; sv('bh_tab', t); cOpen = null; mOpen = null; MD = null; L = null; render(); window.scrollTo(0, 0); }
+function render() {
+  const v = { bud: budView, chama: chamaView, hus: husView, learn: learnView }[tab] || budView;
+  $('app').innerHTML = v() + `<div class="foot">Budget and hustles stay on this phone. Chamas are saved to your Brinvoq account, visible only to its members. <a href="index.html">Brinvoq for sellers</a><a href="market.html">Marketplace</a><a href="beauty.html">Beauty</a><br><a href="#" onclick="shareHub();return false">📣 Share Brinvoq Hub with a friend</a></div>`;
+  $('nav').innerHTML = TABS.map(t => `<button class="${tab === t[0] ? 'on' : ''}" onclick="go('${t[0]}')"><span>${t[1]}</span>${t[2]}</button>`).join('');
+}
+function shareHub() { const u = location.href.split('#')[0], t = 'Free money tools for students: budget, chama tracker, side-hustle ideas and quick lessons.'; if (navigator.share) navigator.share({ title: 'Brinvoq Hub', text: t, url: u }).catch(() => {}); else wa(t + '\n' + u); }
+drawXp(); render();
+</script>
+<script>try{BrinV.once('hub')}catch(e){}</script>
+</body>
+</html>
