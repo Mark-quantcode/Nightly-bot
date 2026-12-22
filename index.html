@@ -811,6 +811,7 @@ function synConnect() {
   ws.onopen = () => { SYN.ok = true; SYN.err = ''; try { ws.send(JSON.stringify({active_symbols: 'brief', req_id: 1})); } catch (e) {} };
   ws.onmessage = (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (SYN.hook) { try { SYN.hook(m); } catch (e) {} }
     if (m.msg_type === 'active_symbols' && Array.isArray(m.active_symbols)) {
       const isCry = (a) => /crypto/i.test(a.market || '') || /^cry/i.test(a.underlying_symbol || '') || /^(BTC|ETH|LTC|Bitcoin|Ethereum|Litecoin)/i.test(a.underlying_symbol_name || '');
       const isSyn = (a) => /^(R_|1HZ|BOOM|CRASH|JD|stpRNG|RDBULL|RDBEAR|DRIFT)/i.test(a.underlying_symbol || '') || /^(Volatility|Boom|Crash|Jump|Step|Drift|Bull|Bear)/i.test(a.underlying_symbol_name || '');
@@ -839,7 +840,7 @@ function synConnect() {
       synCf(m);
     } else if (m.error && m.echo_req && m.echo_req.contracts_for) {
       SYN.cf[m.echo_req.contracts_for] = {none: true};                      // the feed would not tell us: keep the defaults
-    } else if (m.error) {
+    } else if (m.error && !(m.echo_req && m.echo_req.ticks_history)) {
       const bad = m.echo_req && m.echo_req.ticks;
       if (bad) { SYN.syms = SYN.syms.filter((x) => x !== bad); if (SYN.sel === bad) SYN.sel = SYN.syms[0] || null; }
       else SYN.err = 'Feed message: ' + (m.error.message || 'error');
@@ -1726,6 +1727,7 @@ function arcAct(a) {
   if (a.indexOf('play:') === 0) arcStart(a.slice(5));
   else if (a === 'again') arcStart(ARC.g);
   else if (a === 'how') arcHow(true);
+  else if (a === 'lab') labOpen();
   else if (a === 'snd') { synAudio(!SYN.sound); try { localStorage.setItem('arc_sound', SYN.sound ? '1' : '0'); } catch (e) {} arcAudioPaint(); }
   else if (a === 'mus') { SYN.music = !SYN.music; if (SYN.music && !SYN.sound) { synAudio(true); try { localStorage.setItem('arc_sound', '1'); } catch (e) {} } try { localStorage.setItem('arc_music', SYN.music ? '1' : '0'); } catch (e) {} arcAudioPaint(); }
   else if (a === 'trk') { SYN.mTrack = ((SYN.mTrack || 0) + 1) % GM_TRACKS.length; SYN.mStep = 0; SYN.music = true; if (!SYN.sound) synAudio(true); try { localStorage.setItem('gm_track', SYN.mTrack); localStorage.setItem('arc_music', '1'); } catch (e) {} arcAudioPaint(); const b = $('#arcBest'); if (b) { b.textContent = '🎼 ' + GM_TRACKS[SYN.mTrack].name; setTimeout(() => { if (b.textContent.indexOf('🎼') === 0) b.textContent = ''; }, 1800); } }
@@ -2109,7 +2111,8 @@ function arcLive(id) { return SYNA.dv.find((x) => String(x.id) === String(id)); 
 function arcPct(m) { return m && m.n ? Math.round(100 * m.w / m.n) + '%' : '0%'; }
 function arcMoreCards(card, S) {
   const M = (id) => (S.m || {})[id] || {};
-  return card('tower', '🗼', 'Tower Climb', 'Stack floors as high as you dare. Cash out before the tower wobbles and falls. The more floors, the shakier it gets.', '🏆 Best ' + (M('tower').best || 0) + ' · ' + (M('tower').plays || 0) + ' climbs') +
+  return '<button data-arc="lab" style="display:block;width:100%;text-align:left;margin:0 0 12px;padding:16px;border-radius:18px;border:1px solid #6d28d9;background:linear-gradient(135deg,#1b1440,#2e1065);color:#e6edf3"><div style="font-size:26px">🧪</div><div style="font-size:17px;font-weight:800">Strategy Lab</div><div class="dim" style="font-size:13px;margin:4px 0">Test betting rules on thousands of real recent prices, with no money. See if any rule beats the house, or if it is just luck.</div></button>' +
+    card('tower', '🗼', 'Tower Climb', 'Stack floors as high as you dare. Cash out before the tower wobbles and falls. The more floors, the shakier it gets.', '🏆 Best ' + (M('tower').best || 0) + ' · ' + (M('tower').plays || 0) + ' climbs') +
     card('wheel', '🎡', 'Lucky Wheel', 'Spin the neon wheel. Ten slots, one real number from the live market. Pick even, odd, low, high or a lucky slot.', '🍀 ' + (M('wheel').n || 0) + ' spins · ' + arcPct(M('wheel')) + ' right') +
     card('rocket', '🚀', 'Rocket Rally', 'Your rocket gets faster the longer you hold. Eject for the prize before it crashes.', '🏆 Best ' + (M('rocket').best || 0) + ' · ' + (M('rocket').plays || 0) + ' flights') +
     card('archery', '🏹', 'Archery', 'A random number sits in the bull\'s-eye. Pull the bow and call it: will the arrow land on a higher or a lower number?', '🎯 ' + (M('archery').n || 0) + ' shots · ' + arcPct(M('archery')) + ' hit') +
@@ -2458,6 +2461,88 @@ function arcTrend(c) {   // small recent-trend strip at the top: what just happe
   c.fillStyle = 'rgba(8,15,28,.72)'; c.beginPath(); if (c.roundRect) c.roundRect(70, 6, 220, 30, 15); else c.rect(70, 6, 220, 30); c.fill();
   c.textAlign = 'left'; c.font = '700 12px sans-serif'; c.fillStyle = col; c.fillText(lbl, 84, 25);
   c.strokeStyle = col; c.lineWidth = 2; c.beginPath(); h.forEach((v, i) => { const x = 190 + i / (h.length - 1) * 88, y = 31 - (v - mn) / rg * 20; if (i) c.lineTo(x, y); else c.moveTo(x, y); }); c.stroke();
+}
+
+
+/* ================= Strategy Lab ================= */
+const LAB = {busy: false};
+function labOpen() {
+  let el = $('#lab');
+  if (!el) { el = document.createElement('div'); el.id = 'lab'; el.style.cssText = 'position:fixed;inset:0;z-index:60;background:#050a14;color:#e6edf3;display:none;flex-direction:column'; document.body.appendChild(el); el.addEventListener('click', (e) => { const b = e.target.closest('[data-lab]'); if (!b) return; const a = b.getAttribute('data-lab'); if (a === 'close') el.style.display = 'none'; else if (a === 'run') labRun(); }); el.addEventListener('change', (e) => { if (e.target.id === 'labGame') labLenShow(); }); }
+  const worlds = '<option value="*">All worlds (more data, slower)</option>' + (SYN.syms || []).map((x) => '<option value="' + x + '"' + (x === SYN.sel ? ' selected' : '') + '>' + esc(SYN.names[x] || x) + '</option>').join('');
+  const sel = 'style="width:100%;padding:10px;border-radius:12px;border:1px solid #334155;background:#0b1626;color:#e6edf3;font-size:15px;margin-bottom:10px"';
+  el.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #1e293b"><button class="mini" data-lab="close" style="margin:0">←</button><b style="flex:1;text-align:center">🧪 Strategy Lab</b><span style="width:40px"></span></div>' +
+    '<div style="flex:1;overflow-y:auto;padding:14px"><p class="dim" style="font-size:13px;margin:0 0 12px">Pick a game and the lab plays a set of simple rules over thousands of real recent prices. No account and no money are used. It then checks whether any rule wins more than the break-even rate.</p>' +
+    '<label class="dim" style="font-size:12px">World</label><select id="labWorld" ' + sel + '>' + worlds + '</select>' +
+    '<label class="dim" style="font-size:12px">Game</label><select id="labGame" ' + sel + '><option value="rf">Free Flight (Rise / Fall)</option><option value="eo">Digit Duel (Even / Odd)</option><option value="ou">Archery / Wheel (Over 4 / Under 5)</option><option value="md">Fish Pond (Matches / Differs)</option></select>' +
+    '<div id="labLenBox"><label class="dim" style="font-size:12px">Flight length (jumps)</label><select id="labLen" ' + sel + '><option>2</option><option>3</option><option selected>5</option><option>10</option></select></div>' +
+    '<button data-lab="run" style="width:100%;padding:14px;border:0;border-radius:16px;font-size:16px;font-weight:900;background:linear-gradient(135deg,#a78bfa,#6366f1);color:#0b0b20">▶ Run the test</button>' +
+    '<div id="labOut" style="margin-top:14px"></div></div>';
+  el.style.display = 'flex'; labLenShow();
+}
+function labLenShow() { const g = $('#labGame'), b = $('#labLenBox'); if (g && b) b.style.display = g.value === 'rf' ? 'block' : 'none'; }
+function labTicks(sym) {
+  return new Promise((res) => {
+    const fb = () => res({p: (SYN.hist[sym] || []).slice(), live: true}), ws = SYN.ws;
+    if (!ws || ws.readyState !== 1) return fb();
+    const id = 9000 + Math.floor(Math.random() * 9000); let done = false, to = null;
+    const end = () => { SYN.hook = null; clearTimeout(to); };
+    SYN.hook = (m) => { if (!m.echo_req || m.echo_req.req_id !== id) return; done = true; end(); if (m.history && m.history.prices && m.history.prices.length > 50) res({p: m.history.prices.map(Number), live: false}); else fb(); };
+    to = setTimeout(() => { if (!done) { end(); fb(); } }, 12000);
+    try { ws.send(JSON.stringify({ticks_history: sym, end: 'latest', count: 5000, style: 'ticks', req_id: id})); } catch (e) { end(); fb(); }
+  });
+}
+function labRec(acc, name, win, half, pay, kind) { const a = acc[name] = acc[name] || {n: 0, w: 0, n1: 0, w1: 0, n2: 0, w2: 0, pay: pay, kind: kind}; a.n++; if (win) a.w++; if (half === 1) { a.n1++; if (win) a.w1++; } else { a.n2++; if (win) a.w2++; } }
+function labSim(game, len, sym, p, acc) {
+  const N = p.length, pip = SYN.pip[sym] != null ? SYN.pip[sym] : 2, dg = p.map((v) => +(+v).toFixed(pip).slice(-1));
+  if (game === 'rf') {
+    const n = len, pay = 1.9; let alt = 0;
+    for (let i = 30; i + n < N; i += n) {
+      const half = i < N / 2 ? 1 : 2, m = p[i] - p[i - n]; let mean = 0; for (let k = i - 30; k < i; k++) mean += p[k]; mean /= 30; const tr = p[i] - mean, up = p[i + n] > p[i], dn = p[i + n] < p[i], rnd = Math.random() < 0.5;
+      const bets = {'Always RISE': true, 'Always FALL': false, 'Alternate': (alt++ % 2) === 0, 'Random': rnd, 'Follow the last move': m > 0 ? true : m < 0 ? false : rnd, 'Fade the last move (bet the opposite)': m > 0 ? false : m < 0 ? true : rnd, 'Follow the 30-jump trend': tr > 0 ? true : tr < 0 ? false : rnd, 'Fade the 30-jump trend': tr > 0 ? false : tr < 0 ? true : rnd};
+      Object.keys(bets).forEach((nm) => labRec(acc, nm, bets[nm] ? up : dn, half, pay, '1 in 2'));
+    }
+  } else if (game === 'eo' || game === 'ou') {
+    const pay = 1.9; let alt = 0;
+    for (let i = 50; i + 1 < N; i++) {
+      const half = i < N / 2 ? 1 : 2, nx = dg[i + 1], last = dg[i], rnd = Math.random() < 0.5; let hi = 0; for (let k = i - 50; k < i; k++) hi += game === 'eo' ? (dg[k] % 2 === 0 ? 1 : 0) : (dg[k] > 4 ? 1 : 0);
+      const A = game === 'eo' ? (d) => d % 2 === 0 : (d) => d > 4;   // "A side": even, or over 4
+      const lastA = A(last), freqA = hi > 25 ? true : hi < 25 ? false : rnd;
+      const bets = {}; bets[game === 'eo' ? 'Always EVEN' : 'Always OVER 4'] = true; bets[game === 'eo' ? 'Always ODD' : 'Always UNDER 5'] = false; bets['Alternate'] = (alt++ % 2) === 0; bets['Random'] = rnd; bets['Repeat the last digit\'s side'] = lastA; bets['Opposite of the last digit\'s side'] = !lastA; bets['Side that appeared most (last 50)'] = freqA; bets['Side that appeared least (last 50)'] = !freqA;
+      Object.keys(bets).forEach((nm) => labRec(acc, nm, bets[nm] ? A(nx) : !A(nx), half, pay, '1 in 2'));
+    }
+  } else {
+    for (let i = 100; i + 1 < N; i++) {
+      const half = i < N / 2 ? 1 : 2, nx = dg[i + 1], last = dg[i], c = new Array(10).fill(0); for (let k = i - 100; k < i; k++) c[dg[k]]++;
+      let mx = 0, mn = 0; for (let d = 1; d < 10; d++) { if (c[d] > c[mx]) mx = d; if (c[d] < c[mn]) mn = d; }
+      const MP = 9.5, DP = 0.95 / 0.9, rd = Math.floor(Math.random() * 10);
+      labRec(acc, 'MATCH 7 (always the same fish)', nx === 7, half, MP, '1 in 10'); labRec(acc, 'MATCH a random fish', nx === rd, half, MP, '1 in 10'); labRec(acc, 'MATCH the last digit again', nx === last, half, MP, '1 in 10'); labRec(acc, 'MATCH the most common digit (last 100)', nx === mx, half, MP, '1 in 10'); labRec(acc, 'MATCH the rarest digit (last 100)', nx === mn, half, MP, '1 in 10');
+      labRec(acc, 'AVOID 7 (always the same fish)', nx !== 7, half, DP, '9 in 10'); labRec(acc, 'AVOID the last digit', nx !== last, half, DP, '9 in 10'); labRec(acc, 'AVOID the most common digit (last 100)', nx !== mx, half, DP, '9 in 10'); labRec(acc, 'AVOID the rarest digit (last 100)', nx !== mn, half, DP, '9 in 10');
+    }
+  }
+}
+function labWil(n, w, z) { const p = w / n, den = 1 + z * z / n, c = p + z * z / (2 * n), r = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - r) / den, Math.min(1, (c + r) / den)]; }
+async function labRun() {
+  if (LAB.busy) return; LAB.busy = true; const out = $('#labOut'), w = $('#labWorld').value, game = $('#labGame').value, len = +$('#labLen').value, syms = w === '*' ? (SYN.syms || []).slice(0, 8) : [w], acc = {}; let ticks = 0, live = 0, used = 0;
+  try {
+    for (let k = 0; k < syms.length; k++) {
+      out.innerHTML = '<div class="dim" style="text-align:center">⏳ Loading prices ' + (k + 1) + ' of ' + syms.length + '…</div>'; const tk = await labTicks(syms[k]);
+      if (tk.p.length < 150) continue; used++; ticks += tk.p.length; if (tk.live) live++; labSim(game, len, syms[k], tk.p, acc); await new Promise((r) => setTimeout(r, 10));
+    }
+    const names = Object.keys(acc);
+    if (!names.length) { out.innerHTML = '<div style="color:#fbbf24">Not enough price data yet. Leave the app open for a minute so it can collect prices, then run again.</div>'; return; }
+    const rows = names.map((nm) => { const a = acc[nm], be = 1 / a.pay, luck = a.kind === '1 in 2' ? 0.5 : a.kind === '1 in 10' ? 0.1 : 0.9, rate = a.w / a.n, ci = labWil(a.n, a.w, 2.576), h1 = a.n1 ? a.w1 / a.n1 : 0, h2 = a.n2 ? a.w2 / a.n2 : 0, pl = a.w * a.pay - a.n; let v = 'not'; if (a.n < 300) v = 'few'; else if (ci[0] > be && h1 > be && h2 > be) v = 'edge'; else if (rate < be) v = 'lose'; return {nm: nm, a: a, be: be, luck: luck, rate: rate, pl: pl, v: v, h1: h1, h2: h2}; }).sort((x, y) => y.pl - x.pl);
+    const edges = rows.filter((r) => r.v === 'edge').length, VT = {edge: ['🟡 Possible edge', '#fbbf24'], not: ['⚪ Not proven', '#94a3b8'], lose: ['🔴 Loses money', '#f87171'], few: ['⚪ Too few rounds', '#94a3b8']};
+    let html = '<div style="padding:12px;border-radius:14px;background:' + (edges ? '#3b2a05' : '#0b2a22') + ';margin-bottom:12px;font-size:14px;line-height:1.45"><b>' + (edges ? '🟡 ' + edges + ' rule' + (edges > 1 ? 's' : '') + ' looked ahead. Treat that as a lead, not a win.' : '✅ No rule beat the house.') + '</b><br><span class="dim" style="font-size:12px">' + (edges ? 'With ' + rows.length + ' rules tested, a few can look good by luck alone. Run it again later on fresh prices. If it still holds, it is worth a closer look on the demo account.' : 'That is what you would expect when prices are random: every rule lands near luck, and the payout leaves it just under break-even.') + '</span></div>';
+    html += '<div class="dim" style="font-size:12px;margin-bottom:10px">' + used + ' world' + (used > 1 ? 's' : '') + ' · ' + ticks.toLocaleString() + ' price jumps · each rule played ' + (rows[0].a.n).toLocaleString() + ' rounds, 1 unit per round, assuming a 5% house margin' + (live ? ' · ' + live + ' world(s) used only the prices collected since you opened the app' : '') + '</div>';
+    html += rows.map((r) => { const a = r.a, ci = labWil(a.n, a.w, 1.96), pos = (x) => Math.max(0, Math.min(100, x * 100)); const lo = r.luck >= 0.5 ? 0.4 : r.luck < 0.5 ? 0 : 0, sc = (x) => r.luck === 0.1 ? Math.max(0, Math.min(100, (x - 0.05) / 0.1 * 100)) : r.luck === 0.9 ? Math.max(0, Math.min(100, (x - 0.85) / 0.12 * 100)) : Math.max(0, Math.min(100, (x - 0.4) / 0.2 * 100));
+      return '<div style="padding:12px;border-radius:14px;border:1px solid #1e293b;background:#0b1626;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(r.nm) + '</b><span style="color:' + VT[r.v][1] + ';font-size:12px;white-space:nowrap">' + VT[r.v][0] + '</span></div>' +
+        '<div style="position:relative;height:10px;border-radius:5px;background:#1e293b;margin:12px 0 6px"><div style="position:absolute;left:' + sc(ci[0]) + '%;width:' + Math.max(1, sc(ci[1]) - sc(ci[0])) + '%;top:0;bottom:0;background:#6366f1;border-radius:5px;opacity:.7"></div><div style="position:absolute;left:' + sc(r.luck) + '%;top:-3px;bottom:-3px;width:2px;background:#94a3b8"></div><div style="position:absolute;left:' + sc(r.be) + '%;top:-3px;bottom:-3px;width:2px;background:#fde047"></div><div style="position:absolute;left:' + sc(r.rate) + '%;top:-2px;width:8px;height:14px;margin-left:-4px;border-radius:4px;background:#fff"></div></div>' +
+        '<div class="dim" style="font-size:12px">Won <b style="color:#e6edf3">' + (r.rate * 100).toFixed(1) + '%</b> · luck gives ' + (r.luck * 100).toFixed(0) + '% (grey line) · break-even ' + (r.be * 100).toFixed(1) + '% (yellow line)</div><div class="dim" style="font-size:12px">Net result <b style="color:' + (r.pl >= 0 ? '#34d399' : '#f87171') + '">' + (r.pl >= 0 ? '+' : '') + r.pl.toFixed(1) + ' units</b> · first half ' + (r.h1 * 100).toFixed(1) + '% · second half ' + (r.h2 * 100).toFixed(1) + '%</div></div>'; }).join('');
+    html += '<p class="dim" style="font-size:12px">How to read: the purple bar is the likely range for the true win rate. The white dot is what happened. A rule only counts as a possible edge if its range sits above the yellow break-even line and it also beat break-even in both halves of the data. Payouts are assumed from a 5% house margin, so real payouts may differ a little.</p>';
+    out.innerHTML = html;
+  } catch (e) { out.innerHTML = '<div style="color:#f87171">The test could not finish: ' + esc(String(e && e.message || e)) + '</div>'; }
+  finally { LAB.busy = false; }
 }
 
 function gameStart() { if (!SYN.gameRun) { SYN.gameRun = true; SYN.gl = 0; requestAnimationFrame(gameLoop); } }
