@@ -2630,19 +2630,20 @@ function arcTrend(c) {   // small recent-trend strip at the top: what just happe
 const LAB = {busy: false};
 function labOpen() {
   let el = $('#lab');
-  if (!el) { el = document.createElement('div'); el.id = 'lab'; el.style.cssText = 'position:fixed;inset:0;z-index:60;background:#050a14;color:#e6edf3;display:none;flex-direction:column'; document.body.appendChild(el); el.addEventListener('click', (e) => { const b = e.target.closest('[data-lab]'); if (!b) return; const a = b.getAttribute('data-lab'); if (a === 'close') el.style.display = 'none'; else if (a === 'run') labRun(); }); el.addEventListener('change', (e) => { if (e.target.id === 'labGame') labLenShow(); }); }
+  if (!el) { el = document.createElement('div'); el.id = 'lab'; el.style.cssText = 'position:fixed;inset:0;z-index:60;background:#050a14;color:#e6edf3;display:none;flex-direction:column'; document.body.appendChild(el); el.addEventListener('click', (e) => { const b = e.target.closest('[data-lab]'); if (!b) return; const a = b.getAttribute('data-lab'); if (a === 'close') el.style.display = 'none'; else if (a === 'run') labRun(); else if (a === 'fstart') fwdStart(); else if (a === 'fstop') { FWD.stop = true; fwdPaint(); } else if (a === 'freset') { try { localStorage.removeItem('arc_fwd'); } catch (e) {} fwdPaint(); } }); el.addEventListener('change', (e) => { if (e.target.id === 'labGame') labLenShow(); }); }
   const worlds = '<option value="*">All worlds (more data, slower)</option>' + (SYN.syms || []).map((x) => '<option value="' + x + '"' + (x === SYN.sel ? ' selected' : '') + '>' + esc(SYN.names[x] || x) + '</option>').join('');
   const sel = 'style="width:100%;padding:10px;border-radius:12px;border:1px solid #334155;background:#0b1626;color:#e6edf3;font-size:15px;margin-bottom:10px"';
   el.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid #1e293b"><button class="mini" data-lab="close" style="margin:0">←</button><b style="flex:1;text-align:center">🧪 Strategy Lab</b><span style="width:40px"></span></div>' +
     '<div style="flex:1;overflow-y:auto;padding:14px"><p class="dim" style="font-size:13px;margin:0 0 12px">Pick a game and the lab plays a set of simple rules over thousands of real recent prices. No account and no money are used. It then checks whether any rule wins more than the break-even rate.</p>' +
     '<label class="dim" style="font-size:12px">World</label><select id="labWorld" ' + sel + '>' + worlds + '</select>' +
-    '<label class="dim" style="font-size:12px">Game</label><select id="labGame" ' + sel + '><option value="rf">Rise / Fall (Free Flight, Drag Race, Surf Rider)</option></select>' +
+    '<label class="dim" style="font-size:12px">Game</label><select id="labGame" ' + sel + '><option value="rf">Rise / Fall (Free Flight, Drag Race, Surf Rider)</option><option value="acc">Accumulator entry timing (Tower Climb, Cliff Climb, Balloon Rise)</option></select>' +
     '<div id="labLenBox"><label class="dim" style="font-size:12px">Flight length (jumps)</label><select id="labLen" ' + sel + '><option>2</option><option>3</option><option selected>5</option><option>10</option></select></div>' +
     '<button data-lab="run" style="width:100%;padding:14px;border:0;border-radius:16px;font-size:16px;font-weight:900;background:linear-gradient(135deg,#a78bfa,#6366f1);color:#0b0b20">▶ Run the test</button>' +
+    '<div style="margin-top:18px;padding:12px;border:1px solid #6d28d9;border-radius:16px;background:#120b24"><b>🤖 Forward test on your demo account</b><p class="dim" style="font-size:12px;margin:6px 0 10px">Places real DEMO Rise/Fall trades one after another with a rule, then tells you honestly whether it beat break-even. Needs the Demo link on. Keep this screen open while it runs.</p><label class="dim" style="font-size:12px">Rule</label><select id="fwdRule" style="width:100%;padding:8px;border-radius:10px;border:1px solid #334155;background:#0b1626;color:#e6edf3;font-size:14px;margin-bottom:8px"><option value="0">Always RISE</option><option value="1" selected>Always FALL</option><option value="2">Alternate</option><option value="3">Random</option><option value="4">Follow the last move</option><option value="5">Fade the last move (bet the opposite)</option><option value="6">Follow the 30-jump trend</option><option value="7">Fade the 30-jump trend</option></select><label class="dim" style="font-size:12px">Ticks per trade</label><select id="fwdN" style="width:100%;padding:8px;border-radius:10px;border:1px solid #334155;background:#0b1626;color:#e6edf3;font-size:14px;margin-bottom:8px"><option>2</option><option>3</option><option selected>5</option><option>10</option></select><label class="dim" style="font-size:12px">Trades to place</label><select id="fwdCount" style="width:100%;padding:8px;border-radius:10px;border:1px solid #334155;background:#0b1626;color:#e6edf3;font-size:14px;margin-bottom:8px"><option>50</option><option selected>100</option><option>300</option></select><label class="dim" style="font-size:12px">Stake ($)</label><select id="fwdStake" style="width:100%;padding:8px;border-radius:10px;border:1px solid #334155;background:#0b1626;color:#e6edf3;font-size:14px;margin-bottom:8px"><option selected>1</option><option>2</option><option>5</option></select><label class="dim" style="font-size:12px">Stop if demo loss reaches ($)</label><select id="fwdStop" style="width:100%;padding:8px;border-radius:10px;border:1px solid #334155;background:#0b1626;color:#e6edf3;font-size:14px;margin-bottom:8px"><option>10</option><option selected>20</option><option>50</option></select><div style="display:flex;gap:8px"><button data-lab="fstart" style="flex:1;padding:12px;border:0;border-radius:14px;font-weight:900;background:#a78bfa;color:#0b0b20">▶ Start</button><button data-lab="fstop" style="flex:1;padding:12px;border:0;border-radius:14px;font-weight:900;background:#334155;color:#e6edf3">■ Stop</button></div><div id="fwdOut" style="margin-top:10px"></div></div>' +
     '<div id="labOut" style="margin-top:14px"></div></div>';
-  el.style.display = 'flex'; labLenShow();
+  el.style.display = 'flex'; labLenShow(); fwdPaint();
 }
-function labLenShow() { const g = $('#labGame'), b = $('#labLenBox'); if (g && b) b.style.display = g.value === 'rf' ? 'block' : 'none'; }
+function labLenShow() { const g = $('#labGame'), b = $('#labLenBox'); if (g && b) b.style.display = (g.value === 'rf' || g.value === 'acc') ? 'block' : 'none'; }
 function labTicks(sym) {
   return new Promise((res) => {
     const fb = () => res({p: (SYN.hist[sym] || []).slice(), live: true}), ws = SYN.ws;
@@ -2684,8 +2685,47 @@ function labSim(game, len, sym, p, acc) {
   }
 }
 function labWil(n, w, z) { const p = w / n, den = 1 + z * z / n, c = p + z * z / (2 * n), r = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - r) / den, Math.min(1, (c + r) / den)]; }
+
+function labAccSim(p, hold, acc) {
+  const N = p.length, d = []; for (let i = 1; i < N; i++) d.push(Math.abs(p[i] - p[i - 1]));
+  const sd = Math.sqrt(d.reduce((a, x) => a + x * x, 0) / d.length), bar = 2 * sd;   // ASSUMED barrier: 2 x typical tick move
+  const rec = (nm, win, half) => { const a = acc[nm] = acc[nm] || {n: 0, w: 0, n1: 0, w1: 0, n2: 0, w2: 0}; a.n++; if (win) a.w++; if (half === 1) { a.n1++; if (win) a.w1++; } else { a.n2++; if (win) a.w2++; } };
+  for (let i = 12; i + hold < N; i += hold) {
+    const half = i < N / 2 ? 1 : 2; let mx10 = 0; for (let k = i - 10; k < i; k++) mx10 = Math.max(mx10, d[k]);   // d[k] = move into tick k+1
+    let ok = true; for (let k = i; k < i + hold; k++) if (d[k] > bar) { ok = false; break; }
+    const last = d[i - 1];
+    rec('Enter any time (the baseline)', ok, half);
+    if (Math.random() < 0.5) rec('Enter at random (control)', ok, half);
+    if (mx10 < 0.6 * bar) rec('After a calm stretch (no big move in 10 ticks)', ok, half);
+    if (mx10 > 1.2 * bar) rec('After a wild stretch (a big move in 10 ticks)', ok, half);
+    if (last > 1.0 * bar) rec('Right after a big jump', ok, half);
+    if (last < 0.3 * bar) rec('Right after a tiny move', ok, half);
+  }
+}
+async function labRunAcc() {
+  LAB.busy = true; const out = $('#labOut'), w = $('#labWorld').value, hold = 2 * +$('#labLen').value, syms = w === '*' ? (SYN.syms || []).slice(0, 8) : [w], acc = {}; let ticks = 0, used = 0;
+  try {
+    for (let k = 0; k < syms.length; k++) {
+      out.innerHTML = '<div class="dim" style="text-align:center">⏳ Loading prices ' + (k + 1) + ' of ' + syms.length + '…</div>'; const tk = await labTicks(syms[k]);
+      if (tk.p.length < 300) continue; used++; ticks += tk.p.length; labAccSim(tk.p, hold, acc); await new Promise((r) => setTimeout(r, 10));
+    }
+    const base = acc['Enter any time (the baseline)'];
+    if (!base) { out.innerHTML = '<div style="color:#fbbf24">Not enough price data yet. Leave the app open for a minute, then run again.</div>'; return; }
+    const pb = base.w / base.n; let any = 0;
+    const rows = Object.keys(acc).map((nm) => {
+      const a = acc[nm], r = a.w / a.n, ci = labWil(a.n, a.w, 1.96), h1 = a.n1 ? a.w1 / a.n1 : 0, h2 = a.n2 ? a.w2 / a.n2 : 0, se = Math.sqrt(pb * (1 - pb) / a.n) || 1e-9, z = (r - pb) / se;
+      let v = ['⚪ Same as baseline', '#94a3b8'];
+      if (nm.indexOf('baseline') >= 0) v = ['Baseline', '#67e8f9']; else if (a.n < 150) v = ['⚪ Too few rounds', '#94a3b8']; else if (z > 2.576 && h1 > pb && h2 > pb) { v = ['🟡 Survived more, in both halves', '#fbbf24']; any++; } else if (z < -2.576) v = ['🔴 Survived less', '#f87171'];
+      return '<div style="padding:12px;border-radius:14px;border:1px solid #1e293b;background:#0b1626;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(nm) + '</b><span style="color:' + v[1] + ';font-size:12px;text-align:right">' + v[0] + '</span></div><div class="dim" style="font-size:12px;margin-top:6px">Survived <b style="color:#e6edf3">' + (r * 100).toFixed(1) + '%</b> of ' + a.n.toLocaleString() + ' rounds (likely ' + (ci[0] * 100).toFixed(1) + '% to ' + (ci[1] * 100).toFixed(1) + '%) · baseline ' + (pb * 100).toFixed(1) + '% · halves ' + (h1 * 100).toFixed(0) + '% / ' + (h2 * 100).toFixed(0) + '%</div></div>';
+    }).join('');
+    out.innerHTML = '<div style="padding:12px;border-radius:14px;background:' + (any ? '#3b2a05' : '#0b2a22') + ';margin-bottom:12px;font-size:14px;line-height:1.45"><b>' + (any ? '🟡 ' + any + ' timing rule' + (any > 1 ? 's' : '') + ' survived more often than entering any time.' : '✅ No entry timing beat entering at any time.') + '</b><br><span style="font-size:13px">' + (any ? 'That is a lead only. Check it on the demo account before you trust it.' : 'On random prices, picking your moment should not help. This agrees.') + '</span></div>' +
+      '<div class="dim" style="font-size:12px;margin-bottom:10px">' + used + ' world' + (used > 1 ? 's' : '') + ' · ' + ticks.toLocaleString() + ' price jumps · rounds last ' + hold + ' ticks, one after another</div>' + rows +
+      '<p class="dim" style="font-size:12px"><b>Read this carefully:</b> Deriv sets the real barrier width itself and I cannot see it here, so I assumed a barrier of 2 times the typical tick move. This only compares timing rules with each other. It cannot tell you whether an accumulator makes or loses money, because growth rate and the house margin are not included. A rule that survives more here still needs a demo test.</p>';
+  } catch (e) { out.innerHTML = '<div style="color:#f87171">The test could not finish: ' + esc(String(e && e.message || e)) + '</div>'; }
+  finally { LAB.busy = false; }
+}
 async function labRun() {
-  if (LAB.busy) return; LAB.busy = true; const out = $('#labOut'), w = $('#labWorld').value, game = $('#labGame').value, len = +$('#labLen').value, syms = w === '*' ? (SYN.syms || []).slice(0, 8) : [w], acc = {}; let ticks = 0, live = 0, used = 0;
+  if (LAB.busy) return; if (($('#labGame') || {}).value === 'acc') return labRunAcc(); LAB.busy = true; const out = $('#labOut'), w = $('#labWorld').value, game = $('#labGame').value, len = +$('#labLen').value, syms = w === '*' ? (SYN.syms || []).slice(0, 8) : [w], acc = {}; let ticks = 0, live = 0, used = 0;
   try {
     for (let k = 0; k < syms.length; k++) {
       out.innerHTML = '<div class="dim" style="text-align:center">⏳ Loading prices ' + (k + 1) + ' of ' + syms.length + '…</div>'; const tk = await labTicks(syms[k]);
@@ -2762,6 +2802,64 @@ function arcLenRow() { const st = ARC.st; return '<div style="display:flex;gap:6
   };
 });
 
+
+const FWD = {run: false, stop: false, msg: '', cur: ''};
+const FWD_RULES = ['Always RISE', 'Always FALL', 'Alternate', 'Random', 'Follow the last move', 'Fade the last move', 'Follow the 30-jump trend', 'Fade the 30-jump trend'];
+function fwdLoad() { try { return JSON.parse(localStorage.getItem('arc_fwd') || '{}') || {}; } catch (e) { return {}; } }
+function fwdSave(o) { try { localStorage.setItem('arc_fwd', JSON.stringify(o)); } catch (e) {} }
+function fwdDir(rule, h, k) {
+  const L = h.length, last = L > 1 ? h[L - 1] - h[L - 2] : 0, tr = L > 30 ? h[L - 1] - h[L - 31] : 0;
+  if (rule === 0) return 'rise'; if (rule === 1) return 'fall'; if (rule === 2) return k % 2 ? 'fall' : 'rise'; if (rule === 3) return Math.random() < 0.5 ? 'rise' : 'fall';
+  if (rule === 4) return last >= 0 ? 'rise' : 'fall'; if (rule === 5) return last >= 0 ? 'fall' : 'rise';
+  if (rule === 6) return tr >= 0 ? 'rise' : 'fall'; return tr >= 0 ? 'fall' : 'rise';
+}
+function fwdVerdict(rs) {
+  const n = rs.length; if (!n) return null;
+  const w = rs.filter((x) => x[0]).length, be = rs.reduce((a, x) => a + 1 / (x[2] || 1.9), 0) / n, ci = labWil(n, w, 2.576);
+  const h = Math.floor(n / 2), r1 = rs.slice(0, h), r2 = rs.slice(h), pr = (a) => a.length ? a.filter((x) => x[0]).length / a.length : 0;
+  const pnl = rs.reduce((a, x) => a + x[1], 0);
+  let v;
+  if (n < 100) v = ['Keep going', '#fde047']; else if (ci[0] > be && pr(r1) > be && pr(r2) > be) v = ['Possible edge. Confirm with a fresh run', '#4ade80']; else if (ci[1] < be) v = ['Losing', '#f87171']; else v = ['Not proven', '#94a3b8'];
+  return {n, w, rate: w / n, be, pnl, v, ci};
+}
+function fwdStatsHtml(key) {
+  const o = fwdLoad()[key]; const r = o && o.r || []; const s = fwdVerdict(r); if (!s) return '<div class="dim" style="font-size:12px">No trades saved for this setup yet.</div>';
+  return '<div style="font-size:13px"><b style="color:' + s.v[1] + '">' + s.v[0] + '</b><br>' + s.n + ' trades · won ' + (s.rate * 100).toFixed(1) + '% (break-even ' + (s.be * 100).toFixed(1) + '%) · demo P/L ' + (s.pnl >= 0 ? '+$' : '-$') + Math.abs(s.pnl).toFixed(2) + '<br><span class="dim">99% range for the true win rate: ' + (s.ci[0] * 100).toFixed(1) + '% to ' + (s.ci[1] * 100).toFixed(1) + '%. Random prices usually land on Not proven.</span></div>';
+}
+function fwdKey() { const g = (id) => ($('#' + id) || {}).value; return g('fwdRule') + '|' + SYN.sel + '|' + g('fwdN'); }
+function fwdPaint() {
+  const el = $('#fwdOut'); if (!el) return;
+  const all = fwdLoad(), keys = Object.keys(all);
+  let h = (FWD.run ? '<div style="color:#fde047;font-size:13px;margin-bottom:6px">▶ ' + esc(FWD.cur) + '</div>' : '') + (FWD.msg ? '<div style="font-size:13px;margin-bottom:6px">' + esc(FWD.msg) + '</div>' : '') + fwdStatsHtml(fwdKey());
+  if (keys.length) {
+    h += '<div class="dim" style="font-size:12px;margin:10px 0 4px">Scoreboard, all saved forward tests</div>' + keys.map((k) => { const p = k.split('|'), s = fwdVerdict((all[k] || {}).r || []); if (!s) return ''; return '<div style="font-size:12px;padding:4px 0;border-top:1px solid #1e293b">' + esc(FWD_RULES[+p[0]] || p[0]) + ' · ' + esc(SYN.names[p[1]] || p[1]) + ' · ' + esc(p[2]) + ' ticks<br><span style="color:' + s.v[1] + '">' + esc(s.v[0]) + '</span> · n ' + s.n + ' · ' + (s.rate * 100).toFixed(1) + '% vs ' + (s.be * 100).toFixed(1) + '%</div>'; }).join('') + '<button data-lab="freset" style="margin-top:8px;padding:6px 10px;border-radius:10px;border:1px solid #334155;background:none;color:#94a3b8;font-size:12px">Clear saved results</button>';
+  }
+  el.innerHTML = h;
+}
+async function fwdStart() {
+  if (FWD.run) return;
+  if (!(SYN.money === 'dv' && DV.ok)) { FWD.msg = 'Turn the Demo link on first (Arcade or Synth tab) and wait until it says connected.'; fwdPaint(); return; }
+  const g = (id) => parseFloat(($('#' + id) || {}).value), rule = g('fwdRule'), n = g('fwdN'), cnt = g('fwdCount'), stake = g('fwdStake'), stopL = g('fwdStop'), key = fwdKey(), sym = SYN.sel;
+  FWD.run = true; FWD.stop = false; FWD.msg = ''; let errs = 0, loss = 0, wl = null; const prevStake = ARC.stake; ARC.stake = stake;
+  try { if (navigator.wakeLock) wl = await navigator.wakeLock.request('screen'); } catch (e) {}
+  const all0 = fwdLoad(); let k = ((all0[key] || {}).r || []).length;
+  for (let i = 0; i < cnt && !FWD.stop; i++) {
+    SYN.sel = sym; FWD.cur = 'Trade ' + (i + 1) + ' of ' + cnt + ' · ' + FWD_RULES[rule]; fwdPaint();
+    const side = fwdDir(rule, SYN.hist[sym] || [], k);
+    const res = await new Promise((done) => {
+      let fin = false; const end = (v) => { if (!fin) { fin = true; done(v); } };
+      setTimeout(() => end(null), (n * 3 + 25) * 1000);
+      arcDemo({contract_type: side === 'rise' ? 'CALL' : 'PUT', duration: n, duration_unit: 't'}, side, (t) => end({t: t})).then((r) => { if (!r) end(false); else FWD.pay = r.payout; });
+    });
+    if (res === false || res === null) { errs++; if (errs >= 3) { FWD.msg = 'Stopped after 3 problems in a row. ' + (SYN.msg || ''); break; } await new Promise((r) => setTimeout(r, 2000)); continue; }
+    errs = 0; k++;
+    const t = res.t, st = t.stake || stake, ratio = +(FWD.pay && st ? FWD.pay / st : 1.9).toFixed(3), all = fwdLoad(); all[key] = all[key] || {r: []}; all[key].r.push([t.pnl > 0 ? 1 : 0, +t.pnl.toFixed(2), ratio]); fwdSave(all);
+    loss += t.pnl < 0 ? -t.pnl : 0; const net = (all[key].r.reduce((a, x) => a + x[1], 0));
+    if (net <= -stopL) { FWD.msg = 'Stopped: demo loss reached $' + stopL + '.'; break; }
+    fwdPaint();
+  }
+  FWD.run = false; FWD.cur = ''; ARC.stake = prevStake; if (!FWD.msg) FWD.msg = FWD.stop ? 'Stopped.' : 'Finished.'; try { if (wl) wl.release(); } catch (e) {} fwdPaint();
+}
 function gameStart() { if (!SYN.gameRun) { SYN.gameRun = true; SYN.gl = 0; requestAnimationFrame(gameLoop); } }
 
 $('#tab-synth').addEventListener('pointerdown', synCursor);
