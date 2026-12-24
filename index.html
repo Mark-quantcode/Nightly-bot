@@ -2686,9 +2686,9 @@ function labSim(game, len, sym, p, acc) {
 }
 function labWil(n, w, z) { const p = w / n, den = 1 + z * z / n, c = p + z * z / (2 * n), r = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - r) / den, Math.min(1, (c + r) / den)]; }
 
-function labAccSim(p, hold, acc) {
+function labAccSim(p, hold, acc, realBar) {
   const N = p.length, d = []; for (let i = 1; i < N; i++) d.push(Math.abs(p[i] - p[i - 1]));
-  const sd = Math.sqrt(d.reduce((a, x) => a + x * x, 0) / d.length), bar = 2 * sd;   // ASSUMED barrier: 2 x typical tick move
+  const sd = Math.sqrt(d.reduce((a, x) => a + x * x, 0) / d.length), bar = realBar > 0 ? realBar : 2 * sd;   // real Deriv barrier when the demo link gave us one, else ASSUMED 2 x typical tick move
   const rec = (nm, win, half) => { const a = acc[nm] = acc[nm] || {n: 0, w: 0, n1: 0, w1: 0, n2: 0, w2: 0}; a.n++; if (win) a.w++; if (half === 1) { a.n1++; if (win) a.w1++; } else { a.n2++; if (win) a.w2++; } };
   for (let i = 12; i + hold < N; i += hold) {
     const half = i < N / 2 ? 1 : 2; let mx10 = 0; for (let k = i - 10; k < i; k++) mx10 = Math.max(mx10, d[k]);   // d[k] = move into tick k+1
@@ -2702,25 +2702,39 @@ function labAccSim(p, hold, acc) {
     if (last < 0.3 * bar) rec('Right after a tiny move', ok, half);
   }
 }
+async function labAccBar(sym, g) {
+  if (!(SYN.money === 'dv' && DV.ok)) return null;
+  try {
+    const r = await dvCall({proposal: 1, amount: 1, basis: 'stake', currency: DV.cur, underlying_symbol: sym, contract_type: 'ACCU', growth_rate: g});
+    try { const o = JSON.parse(localStorage.getItem('arc_accraw') || '{}'); o[sym] = r.error ? r.error : r.proposal; localStorage.setItem('arc_accraw', JSON.stringify(o)); } catch (e) {}
+    if (r.error || !r.proposal) return null;
+    const cd = r.proposal.contract_details || {}, spot = SYN.px[sym] || +r.proposal.spot || 0; let d = 0;
+    if (cd.tick_size_barrier_percentage != null && spot) d = spot * parseFloat(cd.tick_size_barrier_percentage) / 100;
+    if (!(d > 0) && cd.high_barrier != null && cd.low_barrier != null) d = (+cd.high_barrier - +cd.low_barrier) / 2;
+    if (!(d > 0) && cd.barrier_spot_distance != null) d = Math.abs(+cd.barrier_spot_distance);
+    if (!(d > 0) && cd.tick_size_barrier != null) d = +cd.tick_size_barrier < 0.1 && spot ? spot * +cd.tick_size_barrier : +cd.tick_size_barrier;
+    return d > 0 ? d : null;
+  } catch (e) { return null; }
+}
 async function labRunAcc() {
-  LAB.busy = true; const out = $('#labOut'), w = $('#labWorld').value, hold = 2 * +$('#labLen').value, syms = w === '*' ? (SYN.syms || []).slice(0, 8) : [w], acc = {}; let ticks = 0, used = 0;
+  LAB.busy = true; const out = $('#labOut'), w = $('#labWorld').value, hold = 2 * +$('#labLen').value, syms = w === '*' ? (SYN.syms || []).slice(0, 8) : [w], acc = {}; let ticks = 0, used = 0, realN = 0; const G = ARC.growth || 0.03;
   try {
     for (let k = 0; k < syms.length; k++) {
       out.innerHTML = '<div class="dim" style="text-align:center">⏳ Loading prices ' + (k + 1) + ' of ' + syms.length + '…</div>'; const tk = await labTicks(syms[k]);
-      if (tk.p.length < 300) continue; used++; ticks += tk.p.length; labAccSim(tk.p, hold, acc); await new Promise((r) => setTimeout(r, 10));
+      if (tk.p.length < 300) continue; used++; ticks += tk.p.length; const rb = await labAccBar(syms[k], G); if (rb) realN++; labAccSim(tk.p, hold, acc, rb); await new Promise((r) => setTimeout(r, 10));
     }
     const base = acc['Enter any time (the baseline)'];
     if (!base) { out.innerHTML = '<div style="color:#fbbf24">Not enough price data yet. Leave the app open for a minute, then run again.</div>'; return; }
     const pb = base.w / base.n; let any = 0;
     const rows = Object.keys(acc).map((nm) => {
       const a = acc[nm], r = a.w / a.n, ci = labWil(a.n, a.w, 1.96), h1 = a.n1 ? a.w1 / a.n1 : 0, h2 = a.n2 ? a.w2 / a.n2 : 0, se = Math.sqrt(pb * (1 - pb) / a.n) || 1e-9, z = (r - pb) / se;
-      let v = ['⚪ Same as baseline', '#94a3b8'];
+      const pay = Math.pow(1 + G, hold), be = 1 / pay, net = r * pay - 1; let v = ['⚪ Same as baseline', '#94a3b8'];
       if (nm.indexOf('baseline') >= 0) v = ['Baseline', '#67e8f9']; else if (a.n < 150) v = ['⚪ Too few rounds', '#94a3b8']; else if (z > 2.576 && h1 > pb && h2 > pb) { v = ['🟡 Survived more, in both halves', '#fbbf24']; any++; } else if (z < -2.576) v = ['🔴 Survived less', '#f87171'];
-      return '<div style="padding:12px;border-radius:14px;border:1px solid #1e293b;background:#0b1626;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(nm) + '</b><span style="color:' + v[1] + ';font-size:12px;text-align:right">' + v[0] + '</span></div><div class="dim" style="font-size:12px;margin-top:6px">Survived <b style="color:#e6edf3">' + (r * 100).toFixed(1) + '%</b> of ' + a.n.toLocaleString() + ' rounds (likely ' + (ci[0] * 100).toFixed(1) + '% to ' + (ci[1] * 100).toFixed(1) + '%) · baseline ' + (pb * 100).toFixed(1) + '% · halves ' + (h1 * 100).toFixed(0) + '% / ' + (h2 * 100).toFixed(0) + '%</div></div>';
+      return '<div style="padding:12px;border-radius:14px;border:1px solid #1e293b;background:#0b1626;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:14px">' + esc(nm) + '</b><span style="color:' + v[1] + ';font-size:12px;text-align:right">' + v[0] + '</span></div><div class="dim" style="font-size:12px;margin-top:6px">Survived <b style="color:#e6edf3">' + (r * 100).toFixed(1) + '%</b> of ' + a.n.toLocaleString() + ' rounds (likely ' + (ci[0] * 100).toFixed(1) + '% to ' + (ci[1] * 100).toFixed(1) + '%) · baseline ' + (pb * 100).toFixed(1) + '% · halves ' + (h1 * 100).toFixed(0) + '% / ' + (h2 * 100).toFixed(0) + '%</div>' + (realN ? '<div class="dim" style="font-size:12px">Needs ' + (be * 100).toFixed(1) + '% to break even at ' + (G * 100) + '% growth · net per $1 round <b style="color:' + (net >= 0 ? '#4ade80' : '#f87171') + '">' + (net >= 0 ? '+' : '-') + '$' + Math.abs(net).toFixed(3) + '</b></div>' : '') + '</div>';
     }).join('');
     out.innerHTML = '<div style="padding:12px;border-radius:14px;background:' + (any ? '#3b2a05' : '#0b2a22') + ';margin-bottom:12px;font-size:14px;line-height:1.45"><b>' + (any ? '🟡 ' + any + ' timing rule' + (any > 1 ? 's' : '') + ' survived more often than entering any time.' : '✅ No entry timing beat entering at any time.') + '</b><br><span style="font-size:13px">' + (any ? 'That is a lead only. Check it on the demo account before you trust it.' : 'On random prices, picking your moment should not help. This agrees.') + '</span></div>' +
-      '<div class="dim" style="font-size:12px;margin-bottom:10px">' + used + ' world' + (used > 1 ? 's' : '') + ' · ' + ticks.toLocaleString() + ' price jumps · rounds last ' + hold + ' ticks, one after another</div>' + rows +
-      '<p class="dim" style="font-size:12px"><b>Read this carefully:</b> Deriv sets the real barrier width itself and I cannot see it here, so I assumed a barrier of 2 times the typical tick move. This only compares timing rules with each other. It cannot tell you whether an accumulator makes or loses money, because growth rate and the house margin are not included. A rule that survives more here still needs a demo test.</p>';
+      '<div class="dim" style="font-size:12px;margin-bottom:10px">' + used + ' world' + (used > 1 ? 's' : '') + ' · ' + ticks.toLocaleString() + ' price jumps · rounds last ' + hold + ' ticks, one after another · ' + (realN ? 'REAL Deriv barrier for ' + realN + ' of ' + used + ' world(s), growth ' + (G * 100) + '%' : 'barrier ASSUMED (turn the Demo link on for the real one)') + '</div>' + rows +
+      '<p class="dim" style="font-size:12px"><b>Read this carefully:</b> ' + (realN ? 'The barrier is the width Deriv quoted just now, applied to older prices. Deriv adjusts it with volatility, so it is a rough test, not exact. Net per round assumes you hold all ' + hold + ' ticks.' : 'Without the Demo link I assumed a barrier of 2 times the typical tick move, so this only compares timing rules with each other and cannot say if it makes money.') + ' A rule that looks good here still needs a demo test.</p>';
   } catch (e) { out.innerHTML = '<div style="color:#f87171">The test could not finish: ' + esc(String(e && e.message || e)) + '</div>'; }
   finally { LAB.busy = false; }
 }
