@@ -1,11 +1,11 @@
-# Night report - Fri 01 Jan 13:38 (Nairobi)
+# Morning report - Sat 02 Jan 03:29 (Nairobi)
 
-Paper equity: $5633.78 (-6.10% since start)
-Change this run: $-4.14 | new trades: 0 | open: 4
+Paper equity: $5670.85 (-5.49% since start)
+Change this run: $+37.07 | new trades: 5 | open: 3
 
-- RSI + Bollinger reversal BTCUSDT: $951.30, 25 trades
-- EMA 20/50 cross BTCUSDT: $945.34, 17 trades
-- Bollinger middle-line cross BTCUSDT: $927.96, 34 trades
-- RSI + Bollinger reversal ETHUSDT: $1037.62, 21 trades
-- EMA 20/50 cross ETHUSDT: $954.39, 16 trades
-- Bollinger middle-line cross ETHUSDT: $817.16, 38 trades
+- RSI + Bollinger reversal BTCUSDT: $936.54, 26 trades
+- EMA 20/50 cross BTCUSDT: $959.84, 18 trades
+- Bollinger middle-line cross BTCUSDT: $940.52, 35 trades
+- RSI + Bollinger reversal ETHUSDT: $1049.23, 22 trades
+- EMA 20/50 cross ETHUSDT: $954.15, 16 trades
+- Bollinger middle-line cross ETHUSDT: $830.56, 39 trades
